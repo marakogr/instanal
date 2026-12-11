@@ -1,9 +1,6 @@
 import { useEffect, useState } from 'react';
 import { Spinner, Tab, TabList } from '@fluentui/react-components';
-import {
-  MoreHorizontal20Regular,
-  ArrowClockwise20Regular,
-} from '@fluentui/react-icons';
+import { MoreHorizontal20Regular } from '@fluentui/react-icons';
 import { ActionMenu } from '../../components/ActionMenu';
 import { ChatAvatar } from '../import/ChatAvatar';
 import { PeriodFilter, GranularitySelect } from '../../components/PeriodFilter';
@@ -122,14 +119,13 @@ export function FriendView({
             )}
         </div>
         <div className="conversation-actions">
-          <button className="ui-button ui-button--primary" onClick={onUpdate}>
-            <ArrowClockwise20Regular aria-hidden="true" />
-            Обновить историю
-          </button>
           <ActionMenu
             label="Действия чата"
             icon={<MoreHorizontal20Regular />}
             items={[
+              ...(onUpdate
+                ? [{ label: 'Обновить историю', onSelect: onUpdate }]
+                : []),
               {
                 label: 'Настроить карточку',
                 onSelect: () => setCustomizeOpen(true),

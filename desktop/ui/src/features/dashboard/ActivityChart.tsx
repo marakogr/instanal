@@ -39,9 +39,18 @@ export function ActivityChart({
 }: ActivityChartProps) {
   const container = useRef<HTMLDivElement>(null);
   const theme = useContext(ChartThemeContext);
+  const latest = useRef({ labels, series });
+  latest.current = { labels, series };
+  // Re-render the chart only when its content changes, not on unrelated app
+  // updates (for example a background capture progress tick).
+  const labelsKey = labels.join('\u0001');
+  const seriesKey = series
+    .map((item) => `${item.name}\u0002${item.values.join(',')}`)
+    .join('\u0001');
 
   useEffect(() => {
     if (!container.current) return;
+    const { labels, series } = latest.current;
     const chart = init(container.current);
     const option: EChartsCoreOption = {
       animation: !window.matchMedia('(prefers-reduced-motion: reduce)').matches,
@@ -94,7 +103,7 @@ export function ActivityChart({
       resize.disconnect();
       chart.dispose();
     };
-  }, [labels, series, type, theme]);
+  }, [labelsKey, seriesKey, type, theme]);
 
   const rows = labels.map((label, index) => ({
     id: `${label}-${index}`,

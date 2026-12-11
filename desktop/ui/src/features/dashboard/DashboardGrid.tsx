@@ -1,4 +1,4 @@
-import { lazy, Suspense } from 'react';
+import { lazy, memo, Suspense } from 'react';
 import { Spinner } from '@fluentui/react-components';
 import type { DashboardData, Granularity } from '../../data/native';
 import { sortWidgets, widgetCatalog, type WidgetId } from './catalog';
@@ -21,7 +21,7 @@ interface DashboardGridProps {
   isGroup?: boolean;
 }
 
-export function DashboardGrid({
+export const DashboardGrid = memo(function DashboardGrid({
   friendName,
   data,
   widgets,
@@ -221,4 +221,4 @@ export function DashboardGrid({
       })}
     </div>
   );
-}
+});

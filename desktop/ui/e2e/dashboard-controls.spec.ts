@@ -59,11 +59,13 @@ test('delete exists only inside the menu, Cancel is safe and confirmation delete
 }) => {
   await page.goto('/e2e/fixtures/dashboard.html');
   await expect(
-    page.getByRole('button', { name: 'Обновить историю' }),
-  ).toBeVisible();
-  await expect(
     page.getByRole('button', { name: 'Удалить разговор' }),
   ).toHaveCount(0);
+  await page.getByRole('button', { name: 'Действия чата' }).click();
+  await expect(
+    page.getByRole('menuitem', { name: 'Обновить историю' }),
+  ).toBeVisible();
+  await page.keyboard.press('Escape');
   await page.getByRole('button', { name: 'Действия чата' }).click();
   await expect(page.getByRole('separator')).toBeVisible();
   const remove = page.getByRole('menuitem', { name: 'Удалить чат' });
@@ -142,7 +144,11 @@ test('Update history preselects the current chat and shows a background avatar r
   page,
 }) => {
   await page.goto('/e2e/fixtures/dashboard.html');
-  await page.getByRole('button', { name: 'Обновить историю' }).click();
+  await expect(
+    page.getByRole('button', { name: 'Обновить историю' }),
+  ).toHaveCount(0);
+  await page.getByRole('button', { name: 'Действия чата' }).click();
+  await page.getByRole('menuitem', { name: 'Обновить историю' }).click();
   const chosen = page.getByRole('radio', { checked: true });
   await expect(chosen).toHaveCount(1);
   await expect(chosen).toHaveValue('source:synthetic-arina');

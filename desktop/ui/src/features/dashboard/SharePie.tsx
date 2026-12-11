@@ -28,9 +28,15 @@ export function SharePie({
 }: SharePieProps) {
   const container = useRef<HTMLDivElement>(null);
   const theme = useContext(ChartThemeContext);
+  const latest = useRef(data);
+  latest.current = data;
+  const dataKey = data
+    .map((item) => `${item.name}\u0002${item.value}`)
+    .join('\u0001');
 
   useEffect(() => {
     if (!container.current) return;
+    const data = latest.current;
     const chart = init(container.current);
     const option: EChartsCoreOption = {
       animation: !window.matchMedia('(prefers-reduced-motion: reduce)').matches,
@@ -84,7 +90,7 @@ export function SharePie({
       resize.disconnect();
       chart.dispose();
     };
-  }, [data, theme, unit]);
+  }, [dataKey, theme, unit]);
 
   const total = data.reduce((sum, item) => sum + item.value, 0);
 
