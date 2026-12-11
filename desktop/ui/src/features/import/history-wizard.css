@@ -1,0 +1,349 @@
+.history-wizard {
+  background: #262626;
+  font-family:
+    system-ui,
+    -apple-system,
+    BlinkMacSystemFont,
+    'Segoe UI',
+    sans-serif;
+}
+.history-wizard .modal-heading {
+  position: relative;
+  min-height: 32px;
+  padding: 0 34px;
+}
+.history-wizard .modal-heading h2 {
+  padding: 0;
+  margin-bottom: 4px;
+  text-align: center;
+  font-family: inherit;
+}
+.history-wizard .modal-back {
+  position: absolute;
+  left: -6px;
+  top: -3px;
+}
+.history-wizard .modal-subtitle {
+  text-align: center;
+  margin: 4px 0 20px;
+  font-size: 12px;
+  color: #a8a8a8;
+}
+.history-wizard .modal-actions {
+  display: block;
+  margin-top: 20px;
+}
+.history-wizard button,
+.history-wizard input {
+  font: inherit;
+}
+.history-wizard .history-primary,
+.history-wizard .history-secondary { font-size: 14px; font-weight: 600; }
+.history-picker {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+}
+.history-search {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  background: #363636;
+  border-radius: 8px;
+  padding: 0 12px;
+  color: #a8a8a8;
+}
+.history-search input {
+  width: 100%;
+  background: transparent;
+  border: 0;
+  color: #f5f5f5;
+  padding: 12px 0;
+  outline-offset: 4px;
+  min-width: 0;
+}
+.history-selection-meta {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  font-size: 13px;
+  color: #a8a8a8;
+}
+.history-link {
+  appearance: none;
+  background: transparent;
+  border: 0;
+  color: #0095f6;
+  font-size: inherit;
+  font-weight: 600;
+  padding: 8px 4px;
+  cursor: pointer;
+  border-radius: 6px;
+}
+.history-link:disabled {
+  color: #a8a8a8;
+  opacity: 0.55;
+  cursor: default;
+}
+.history-chat-list {
+  max-height: 310px;
+  overflow-y: auto;
+  scrollbar-width: thin;
+  scrollbar-color: #565656 transparent;
+}
+.history-chat-row {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 10px 6px;
+  border-radius: 10px;
+  cursor: pointer;
+}
+.history-chat-row:hover,
+.history-chat-row:focus-within {
+  background: #303030;
+}
+.history-avatar {
+  display: grid;
+  place-items: center;
+  width: 44px;
+  height: 44px;
+  flex-shrink: 0;
+  border-radius: 50%;
+  background: #363636;
+  color: #d8d8d8;
+  font-size: 16px;
+  font-weight: 600;
+}
+.history-avatar--group {
+  box-shadow: -4px 2px 0 #4b4b4b;
+}
+.history-chat-name {
+  min-width: 0;
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+}
+.history-chat-name strong {
+  color: #f5f5f5;
+  font-size: 14px;
+  overflow-wrap: anywhere;
+}
+.history-chat-name > span,
+.history-chat-name small {
+  color: #a8a8a8;
+  font-size: 12px;
+  overflow-wrap: anywhere;
+}
+.history-chat-row input[type='radio'] {
+  appearance: none;
+  flex-shrink: 0;
+  width: 22px;
+  height: 22px;
+  margin: 0 4px 0 8px;
+  border-radius: 50%;
+  border: 2px solid #737373;
+  cursor: pointer;
+}
+.history-chat-row input[type='radio']:checked {
+  border-color: #0095f6;
+  background: #0095f6;
+  box-shadow: inset 0 0 0 4px #262626;
+}
+.history-period-section h3 {
+  margin: 4px 0 10px;
+  font-size: 15px;
+  color: #f5f5f5;
+}
+.history-presets {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+.history-presets button {
+  min-height: 36px;
+  padding: 6px 12px;
+  background: #363636;
+  border: 1px solid transparent;
+  border-radius: 8px;
+  color: #f5f5f5;
+  cursor: pointer;
+  font-size: 13px;
+}
+.history-presets button[aria-pressed='true'] {
+  border-color: #0095f6;
+  background: #0e344e;
+}
+.history-date-summary {
+  font-size: 13px;
+  margin: 12px 0 0;
+  color: #d5d5d5;
+}
+.history-date-fields {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 12px;
+  margin-top: 14px;
+}
+.history-date-fields label {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  gap: 6px;
+  font-size: 12px;
+  min-width: 150px;
+}
+.history-date-fields input {
+  color-scheme: dark;
+  background: #363636;
+  color: #f5f5f5;
+  border: 1px solid #565656;
+  border-radius: 8px;
+  padding: 10px;
+  width: 100%;
+  box-sizing: border-box;
+}
+.history-browser-warning {
+  display: flex;
+  align-items: flex-start;
+  gap: 9px;
+  color: #a8a8a8;
+  font-size: 13px;
+  line-height: 20px;
+  margin: 0;
+}
+.history-browser-warning svg {
+  flex-shrink: 0;
+  margin-top: 1px;
+}
+.history-primary,
+.history-secondary {
+  width: 100%;
+  min-height: 44px;
+  border: 0;
+  border-radius: 8px;
+  padding: 11px 16px;
+  font: inherit;
+  font-size: 14px;
+  font-weight: 600;
+  cursor: pointer;
+}
+.history-primary {
+  background: #0095f6;
+  color: #fff;
+}
+.history-primary:hover:not(:disabled) {
+  background: #1877f2;
+}
+.history-primary:disabled {
+  opacity: 0.4;
+  cursor: default;
+}
+.history-secondary {
+  background: #363636;
+  color: #f5f5f5;
+}
+.history-note {
+  margin: 0;
+  color: #a8a8a8;
+  font-size: 12px;
+  line-height: 18px;
+}
+.history-single-note {
+  text-align: center;
+  margin-top: -5px;
+}
+.history-other {
+  font-size: 12px;
+  color: #a8a8a8;
+}
+.history-other summary {
+  padding: 8px 0;
+  cursor: pointer;
+}
+.history-other p {
+  line-height: 19px;
+}
+.history-loading-actions {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+.history-danger {
+  color: #ed4956;
+  font-weight: 600;
+  border: 0;
+  background: transparent;
+  min-height: 44px;
+  padding: 10px;
+  border-radius: 8px;
+  cursor: pointer;
+}
+.history-danger:disabled {
+  opacity: 0.5;
+  cursor: default;
+}
+.history-done {
+  text-align: center;
+  padding: 18px 0;
+}
+.history-done > svg {
+  width: 56px;
+  height: 56px;
+  color: #0095f6;
+}
+.history-done h3 {
+  color: #f5f5f5;
+  font-size: 20px;
+  margin-bottom: 10px;
+}
+.history-done p {
+  color: #a8a8a8;
+  font-size: 14px;
+  line-height: 22px;
+}
+.history-mini {
+  position: fixed;
+  z-index: 900;
+  right: 24px;
+  bottom: 24px;
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  max-width: min(380px, calc(100vw - 32px));
+  padding: 16px;
+  border: 1px solid #4a4a4a;
+  border-radius: 12px;
+  background: #262626;
+  color: #f5f5f5;
+  box-shadow: 0 8px 32px #0008;
+  text-align: left;
+  cursor: pointer;
+  font:
+    14px system-ui,
+    sans-serif;
+}
+.history-mini > span:last-child {
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+}
+.history-mini small {
+  color: #a8a8a8;
+}
+.history-mini .history-avatar {
+  border: 2px solid #0095f6;
+}
+.history-picker :focus-visible,
+.history-wizard button:focus-visible {
+  outline: 2px solid #0095f6;
+  outline-offset: 3px;
+}
+.history-search:focus-within {
+  outline: 2px solid #0095f6;
+  outline-offset: 2px;
+}
+.history-picker .history-search input:focus-visible {
+  outline: none;
+}

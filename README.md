@@ -3,6 +3,13 @@
 
 # 📊 InstAnal — Анализ чатов Instagram
 
+> **Desktop-пересборка:** новое Rust-ядро и React/Fluent UI preview находятся в
+> [`desktop/`](desktop/README.md). [Этапы](docs/desktop/ROADMAP.md) ·
+> [Карточка друга и дашборды](docs/desktop/DASHBOARDS.md) ·
+> [Frontend](docs/desktop/FRONTEND.md) ·
+> [Установщики и релиз](docs/desktop/RELEASING.md).
+> Описание ниже относится к исходному Java/Superset-прототипу.
+
 **InstAnal** — приложение для анализа чатов Instagram с построением интерактивных дашбордов в **Apache Superset**.
 
 Проект предназначен для извлечения данных чатов, их нормализации, расчёта метрик и визуального анализа активности общения.

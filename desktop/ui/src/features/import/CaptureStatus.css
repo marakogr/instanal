@@ -1,0 +1,140 @@
+.capture-status {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 20px;
+  padding: 8px 0;
+  min-width: 0;
+  text-align: center;
+}
+.capture-status__ring {
+  position: relative;
+  display: grid;
+  place-items: center;
+  width: 112px;
+  height: 112px;
+  isolation: isolate;
+}
+.capture-status__svg {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  overflow: visible;
+  transform: rotate(-90deg);
+}
+.capture-status__track,
+.capture-status__arc {
+  fill: none;
+  stroke-width: 6;
+}
+.capture-status__track {
+  stroke: #363636;
+}
+.capture-status__arc {
+  stroke-linecap: round;
+  stroke: #0095f6;
+  transition: stroke-dashoffset 180ms ease-out;
+}
+.capture-status__ring--waiting .capture-status__svg {
+  animation: capture-status-spin 1.3s linear infinite;
+}
+.capture-status__portrait .history-avatar {
+  width: 72px;
+  height: 72px;
+  font-size: 24px;
+}
+.capture-status__content {
+  min-width: 0;
+  width: 100%;
+}
+.capture-status__step,
+.capture-status__title,
+.capture-status__text,
+.capture-status__hint {
+  position: static;
+  display: block;
+  margin: 0;
+  overflow-wrap: anywhere;
+}
+.capture-status__step {
+  color: #a8a8a8;
+  font-size: 12px;
+  line-height: 18px;
+}
+.capture-status__title {
+  margin-top: 3px;
+  color: #f5f5f5;
+  font-size: 20px;
+  line-height: 28px;
+  font-weight: 600;
+}
+.capture-status__text {
+  margin-top: 6px;
+  color: #f5f5f5;
+  font-size: 13px;
+  line-height: 20px;
+}
+.capture-status__hint {
+  margin-top: 8px;
+  color: #a8a8a8;
+  font-size: 12px;
+  line-height: 18px;
+}
+@keyframes capture-status-spin {
+  to {
+    transform: rotate(270deg);
+  }
+}
+.capture-status__summary {
+  margin: 6px 0 22px;
+  font-size: 14px;
+  color: #a8a8a8;
+}
+.capture-status__period {
+  margin: 0 0 8px;
+  font-size: 13px;
+  color: #d5d5d5;
+}
+.capture-status__count {
+  margin: 0 0 10px;
+  font-size: 15px;
+  color: #f5f5f5;
+  font-variant-numeric: tabular-nums;
+}
+.capture-status__pulse {
+  display: inline-block;
+  width: 6px;
+  height: 6px;
+  margin-left: 8px;
+  border-radius: 50%;
+  background: #0095f6;
+  animation: capture-status-pulse 1.8s ease-in-out infinite;
+}
+.capture-status--paused .capture-status__pulse {
+  animation: none;
+  opacity: 0.4;
+}
+.capture-status--paused .capture-status__svg {
+  animation-play-state: paused;
+}
+.capture-status__content .history-browser-warning {
+  margin-top: 24px;
+  text-align: left;
+}
+@keyframes capture-status-pulse {
+  50% {
+    opacity: 0.25;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .capture-status__ring--waiting .capture-status__svg {
+    animation: none;
+  }
+  .capture-status__arc {
+    transition: none;
+  }
+  .capture-status__pulse {
+    animation: none;
+  }
+}

@@ -36,3 +36,17 @@ out/
 
 ### VS Code ###
 .vscode/
+
+### Rust desktop and private imports ###
+/desktop/target/
+/desktop/private/
+/desktop/ui/dist/
+/desktop/ui/test-results/
+/desktop/ui/playwright-report/
+/desktop/src-tauri/target/
+/desktop/src-tauri/gen/
+/desktop/build-tauri.log
+*.har
+*.sqlite
+*.sqlite-shm
+*.sqlite-wal

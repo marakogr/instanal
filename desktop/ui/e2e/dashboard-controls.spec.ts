@@ -1,0 +1,161 @@
+import { expect, test, type Page } from '@playwright/test';
+
+async function commands(page: Page, command: string) {
+  return page.evaluate(
+    (name) =>
+      (
+        window as unknown as {
+          dashboardFixture: { calls: { command: string; args: unknown }[] };
+        }
+      ).dashboardFixture.calls.filter((call) => call.command === name),
+    command,
+  );
+}
+
+test('sidebar order, icon-free Add data, source selection and empty-state action', async ({
+  page,
+}) => {
+  await page.goto('/e2e/fixtures/dashboard.html');
+  await expect(
+    page.getByRole('heading', { name: 'Арина Демо', level: 1 }),
+  ).toBeVisible();
+  await expect(page.getByPlaceholder('Поиск по чатам')).toBeVisible();
+  const sidebar = page.locator('.sidebar');
+  expect(
+    await sidebar
+      .getByText('Чаты', { exact: true })
+      .evaluate((element) => getComputedStyle(element).color),
+  ).toBe('rgb(168, 168, 168)');
+  const add = sidebar.getByRole('button', { name: 'Добавить данные' });
+  await expect(add.locator('svg')).toHaveCount(0);
+  await expect(add).not.toContainText('HAR');
+  const order = await sidebar.evaluate((element) =>
+    [
+      '.brand',
+      '.search',
+      '.sidebar-nav-item',
+      '.friend-nav',
+      '.sidebar-footer',
+    ].map(
+      (selector) =>
+        element.querySelector(selector)!.getBoundingClientRect().top,
+    ),
+  );
+  expect(order).toEqual([...order].sort((a, b) => a - b));
+  await add.click();
+  await page.getByRole('menuitem', { name: 'Из файла', exact: true }).click();
+  await expect.poll(() => commands(page, 'choose_har')).toHaveLength(1);
+  expect(await commands(page, 'collect_history')).toHaveLength(0);
+  await page.goto('/e2e/fixtures/dashboard.html?empty');
+  await expect(
+    page
+      .locator('.empty-state')
+      .getByRole('button', { name: 'Добавить данные' }),
+  ).toBeVisible();
+});
+
+test('delete exists only inside the menu, Cancel is safe and confirmation deletes the exact chat', async ({
+  page,
+}) => {
+  await page.goto('/e2e/fixtures/dashboard.html');
+  await expect(
+    page.getByRole('button', { name: 'Обновить историю' }),
+  ).toBeVisible();
+  await expect(
+    page.getByRole('button', { name: 'Удалить разговор' }),
+  ).toHaveCount(0);
+  await page.getByRole('button', { name: 'Действия чата' }).click();
+  await expect(page.getByRole('separator')).toBeVisible();
+  const remove = page.getByRole('menuitem', { name: 'Удалить чат' });
+  expect(
+    await remove.evaluate((element) => getComputedStyle(element).color),
+  ).toBe('rgb(237, 73, 86)');
+  await remove.click();
+  await expect(
+    page.getByText('Удалить чат с Арина Демо из приложения?'),
+  ).toBeVisible();
+  expect(await commands(page, 'delete_conversation')).toHaveLength(0);
+  await page.getByRole('button', { name: 'Отмена', exact: true }).click();
+  expect(await commands(page, 'delete_conversation')).toHaveLength(0);
+  await page.getByRole('button', { name: 'Действия чата' }).click();
+  await page.getByRole('menuitem', { name: 'Удалить чат' }).click();
+  await page.getByRole('button', { name: 'Удалить', exact: true }).click();
+  await expect(
+    page.getByRole('heading', { name: 'Дмитрий Демо', level: 1 }),
+  ).toBeVisible();
+  expect((await commands(page, 'delete_conversation'))[0]?.args).toEqual({
+    id: 'synthetic-arina',
+  });
+});
+
+test('timezone is in settings, periods reach the backend and upload-history filters are hidden', async ({
+  page,
+}) => {
+  await page.goto('/e2e/fixtures/dashboard.html');
+  await expect(
+    page.getByRole('heading', { name: 'Арина Демо', level: 1 }),
+  ).toBeVisible();
+  await expect(page.getByLabel('Часовой пояс')).toHaveCount(0);
+  await page.getByRole('button', { name: 'Настройки', exact: true }).click();
+  await page.getByLabel('Часовой пояс').selectOption('UTC');
+  await page.getByRole('button', { name: 'Готово', exact: true }).click();
+  expect(
+    await page.evaluate(() => localStorage.getItem('instanal.timezone')),
+  ).toBe('UTC');
+  await page.getByLabel('Период', { exact: true }).selectOption('custom');
+  await page.getByLabel('Начало периода аналитики').fill('2026-09-01');
+  await page.getByLabel('Конец периода аналитики').fill('2026-11-30');
+  await page.getByRole('button', { name: 'Применить' }).click();
+  await expect
+    .poll(async () => (await commands(page, 'get_dashboard')).at(-1)?.args)
+    .toEqual({
+      id: 'synthetic-arina',
+      period: { custom: { from: '2026-09-01', through: '2026-11-30' } },
+      timezone: 'UTC',
+      granularity: 'week',
+    });
+  await page.getByLabel('Гранулярность').selectOption('day');
+  await expect
+    .poll(async () => (await commands(page, 'get_dashboard')).at(-1)?.args)
+    .toMatchObject({ granularity: 'day' });
+  await expect(
+    page.getByRole('heading', { name: 'Реакции по дням', level: 2 }),
+  ).toBeVisible();
+  expect(
+    await page.evaluate(() => localStorage.getItem('instanal.granularity')),
+  ).toBe('day');
+  await page.getByLabel('Гранулярность').selectOption('month');
+  await expect
+    .poll(async () => (await commands(page, 'get_dashboard')).at(-1)?.args)
+    .toMatchObject({ granularity: 'month' });
+  await page.getByRole('tab', { name: 'История загрузок' }).click();
+  await expect(page.getByLabel('Период', { exact: true })).toHaveCount(0);
+  await page.getByRole('button', { name: 'Сравнить друзей' }).click();
+  await expect(
+    page.getByRole('button', { name: 'Сравнить друзей' }),
+  ).toHaveAttribute('aria-current', 'page');
+  await expect(page.getByLabel('Период', { exact: true })).toBeVisible();
+  await expect(page.getByLabel('Часовой пояс')).toHaveCount(0);
+});
+
+test('Update history preselects the current chat and shows a background avatar ring', async ({
+  page,
+}) => {
+  await page.goto('/e2e/fixtures/dashboard.html');
+  await page.getByRole('button', { name: 'Обновить историю' }).click();
+  const chosen = page.getByRole('radio', { checked: true });
+  await expect(chosen).toHaveCount(1);
+  await expect(chosen).toHaveValue('source:synthetic-arina');
+  await page.getByRole('button', { name: 'Загрузить 1 чат' }).click();
+  await expect(page.getByText('Шаг 3 из 3')).toBeVisible();
+  await page.getByRole('button', { name: 'Свернуть' }).click();
+  const ring = page
+    .locator('.friend-nav')
+    .getByRole('progressbar', { name: 'Загрузка истории: Арина Демо' });
+  await expect(ring).toHaveAttribute('aria-valuenow', '42');
+  await page.getByRole('button', { name: 'Действия чата' }).click();
+  await expect(
+    page.getByRole('menuitem', { name: 'Удалить чат' }),
+  ).toBeDisabled();
+  expect(await commands(page, 'delete_conversation')).toHaveLength(0);
+});

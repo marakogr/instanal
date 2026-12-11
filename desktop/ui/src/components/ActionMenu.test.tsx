@@ -1,0 +1,51 @@
+import {
+  cleanup,
+  fireEvent,
+  render,
+  screen,
+  waitFor,
+} from '@testing-library/react';
+import { afterEach, expect, it, vi } from 'vitest';
+import { AddDataMenu } from './AddDataMenu';
+import { ActionMenu } from './ActionMenu';
+
+afterEach(cleanup);
+it('Add data has no icon or HAR label and exposes two explicit sources', () => {
+  const choose = vi.fn();
+  render(<AddDataMenu onChoose={choose} />);
+  const button = screen.getByRole('button', { name: 'Добавить данные' });
+  expect(button.querySelector('svg')).toBeNull();
+  expect(button.textContent).not.toContain('HAR');
+  fireEvent.click(button);
+  fireEvent.click(screen.getByRole('menuitem', { name: 'Из файла' }));
+  expect(choose).toHaveBeenCalledWith('file');
+  expect(screen.queryByRole('menu')).toBeNull();
+});
+
+it('supports keyboard navigation and Escape without executing an action', async () => {
+  const action = vi.fn();
+  render(
+    <ActionMenu
+      label="Действия"
+      text="Действия"
+      items={[
+        { label: 'Один', onSelect: action },
+        { label: 'Удалить', danger: true, separated: true, onSelect: action },
+      ]}
+    />,
+  );
+  const trigger = screen.getByRole('button', { name: 'Действия' });
+  fireEvent.click(trigger);
+  await waitFor(() =>
+    expect(document.activeElement).toBe(
+      screen.getByRole('menuitem', { name: 'Один' }),
+    ),
+  );
+  fireEvent.keyDown(document.activeElement!, { key: 'End' });
+  expect(document.activeElement).toBe(
+    screen.getByRole('menuitem', { name: 'Удалить' }),
+  );
+  fireEvent.keyDown(document.activeElement!, { key: 'Escape' });
+  expect(action).not.toHaveBeenCalled();
+  expect(document.activeElement).toBe(trigger);
+});

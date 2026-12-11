@@ -1,0 +1,47 @@
+import {
+  defaultWidgets,
+  isWidgetId,
+  sortWidgets,
+  type WidgetId,
+} from './catalog';
+
+export const layoutStorageKey = 'instanal.layouts.v2';
+export type FriendLayouts = Record<string, WidgetId[]>;
+
+export function readLayouts(serialized: string | null): FriendLayouts {
+  if (!serialized) return {};
+  try {
+    const parsed: unknown = JSON.parse(serialized);
+    if (
+      !parsed ||
+      typeof parsed !== 'object' ||
+      !('version' in parsed) ||
+      parsed.version !== 2 ||
+      !('friends' in parsed) ||
+      !parsed.friends ||
+      typeof parsed.friends !== 'object' ||
+      Array.isArray(parsed.friends)
+    )
+      return {};
+
+    const layouts: FriendLayouts = {};
+    for (const [friendId, widgets] of Object.entries(parsed.friends)) {
+      if (!Array.isArray(widgets)) continue;
+      layouts[friendId] = sortWidgets([...new Set(widgets.filter(isWidgetId))]);
+    }
+    return layouts;
+  } catch {
+    return {};
+  }
+}
+
+export function serializeLayouts(layouts: FriendLayouts): string {
+  return JSON.stringify({ version: 2, friends: layouts });
+}
+
+export function widgetsForFriend(
+  layouts: FriendLayouts,
+  friendId: string,
+): readonly WidgetId[] {
+  return sortWidgets(layouts[friendId] ?? defaultWidgets);
+}

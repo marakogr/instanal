@@ -1,0 +1,207 @@
+import { lazy, Suspense } from 'react';
+import { Spinner } from '@fluentui/react-components';
+import type { ComparisonEntry, Granularity } from '../../data/native';
+import { PagedDataTable } from '../../components/PagedDataTable';
+import { sortComparisonWidgets, type ComparisonWidgetId } from './catalog';
+import { bucketLabel } from '../dashboard/buckets';
+
+const ActivityChart = lazy(() =>
+  import('../dashboard/ActivityChart').then((module) => ({
+    default: module.ActivityChart,
+  })),
+);
+
+interface ComparisonGridProps {
+  entries: readonly ComparisonEntry[];
+  widgets: readonly ComparisonWidgetId[];
+  loading: boolean;
+  granularity: Granularity;
+}
+
+function formatDate(timestamp: number | null): string {
+  if (timestamp === null) return '—';
+  return new Intl.DateTimeFormat('ru-RU', {
+    day: '2-digit',
+    month: 'short',
+    year: 'numeric',
+  }).format(new Date(timestamp));
+}
+
+export function ComparisonGrid({
+  entries,
+  widgets,
+  loading,
+  granularity,
+}: ComparisonGridProps) {
+  if (loading) return <Spinner size="small" label="Считаем сравнение" />;
+  if (entries.length < 2)
+    return (
+      <p className="empty-note">
+        Выберите минимум два разговора, чтобы сравнить их.
+      </p>
+    );
+  if (widgets.length === 0)
+    return (
+      <p className="empty-note">
+        Все сравнительные графики скрыты в настройках.
+      </p>
+    );
+
+  const buckets = [
+    ...new Set(
+      entries.flatMap((entry) =>
+        entry.dashboard.activity.map((item) => item.bucket),
+      ),
+    ),
+  ].sort();
+
+  return (
+    <div className="dashboard-grid comparison-grid">
+      {sortComparisonWidgets(widgets).map((id) => {
+        if (id === 'compare.table') {
+          return (
+            <section className="chart-block wide" key={id}>
+              <h2>Сводка</h2>
+              <PagedDataTable
+                rows={[...entries]}
+                rowKey={(entry) => entry.id}
+                caption="Сравнение разговоров"
+                columns={[
+                  {
+                    key: 'name',
+                    label: 'Друг',
+                    render: (entry) => entry.name,
+                  },
+                  {
+                    key: 'reels',
+                    label: 'Reels',
+                    numeric: true,
+                    render: (entry) => entry.dashboard.totals.total,
+                  },
+                  {
+                    key: 'sent',
+                    label: 'Отправлено',
+                    numeric: true,
+                    render: (entry) => entry.dashboard.totals.sent,
+                  },
+                  {
+                    key: 'received',
+                    label: 'Получено',
+                    numeric: true,
+                    render: (entry) => entry.dashboard.totals.received,
+                  },
+                  {
+                    key: 'rate',
+                    label: 'Отклик',
+                    numeric: true,
+                    render: (entry) =>
+                      entry.dashboard.totals.reaction_rate === null
+                        ? '—'
+                        : `${Math.round(
+                            entry.dashboard.totals.reaction_rate * 100,
+                          )}%`,
+                  },
+                  {
+                    key: 'records',
+                    label: 'Записей',
+                    numeric: true,
+                    render: (entry) => entry.dashboard.records,
+                  },
+                  {
+                    key: 'coverage',
+                    label: 'История',
+                    render: (entry) =>
+                      `${formatDate(entry.dashboard.coverage.first_ms)} — ${formatDate(
+                        entry.dashboard.coverage.last_ms,
+                      )}`,
+                  },
+                ]}
+              />
+            </section>
+          );
+        }
+
+        if (id === 'compare.timeline') {
+          return (
+            <section className="chart-block wide" key={id}>
+              <h2>Динамика общения</h2>
+              <Suspense fallback={<Spinner size="tiny" />}>
+                <ActivityChart
+                  title="Динамика общения"
+                  labels={buckets.map((bucket) =>
+                    bucketLabel(bucket, granularity),
+                  )}
+                  series={entries.map((entry) => ({
+                    name: entry.name,
+                    values: buckets.map((bucket) => {
+                      const activity = entry.dashboard.activity.find(
+                        (item) => item.bucket === bucket,
+                      );
+                      return activity ? activity.sent + activity.received : 0;
+                    }),
+                  }))}
+                  type="line"
+                />
+              </Suspense>
+            </section>
+          );
+        }
+
+        const names = entries.map((entry) => entry.name);
+        const series =
+          id === 'compare.reels'
+            ? [
+                {
+                  name: 'Вы отправили',
+                  values: entries.map((entry) => entry.dashboard.totals.sent),
+                },
+                {
+                  name: 'Друг отправил',
+                  values: entries.map(
+                    (entry) => entry.dashboard.totals.received,
+                  ),
+                },
+              ]
+            : id === 'compare.reactions'
+              ? [
+                  {
+                    name: 'Отклик, %',
+                    values: entries.map((entry) =>
+                      entry.dashboard.totals.reaction_rate === null
+                        ? 0
+                        : Math.round(
+                            entry.dashboard.totals.reaction_rate * 100,
+                          ),
+                    ),
+                  },
+                ]
+              : [
+                  {
+                    name: 'Записей',
+                    values: entries.map((entry) => entry.dashboard.records),
+                  },
+                ];
+        const title =
+          id === 'compare.reels'
+            ? 'Reels по друзьям'
+            : id === 'compare.reactions'
+              ? 'Отклик на ваши Reels'
+              : 'Записей в разговоре';
+
+        return (
+          <section className="chart-block" key={id}>
+            <h2>{title}</h2>
+            <Suspense fallback={<Spinner size="tiny" />}>
+              <ActivityChart
+                title={title}
+                labels={names}
+                series={series}
+                type="bar"
+              />
+            </Suspense>
+          </section>
+        );
+      })}
+    </div>
+  );
+}
