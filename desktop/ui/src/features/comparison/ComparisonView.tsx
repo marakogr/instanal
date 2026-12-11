@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react';
-import { Checkbox, Text } from '@fluentui/react-components';
+import { Checkbox, Tab, TabList } from '@fluentui/react-components';
 import { PeriodFilter, GranularitySelect } from '../../components/PeriodFilter';
 import { ComparisonCustomize } from './ComparisonCustomize';
 import { ComparisonGrid } from './ComparisonGrid';
@@ -19,7 +19,7 @@ import {
   type Period,
 } from '../../data/native';
 import { demoDashboard } from '../friends/demo';
-import { AiAnalysisDialog } from '../ai/AiAnalysisDialog';
+import { AnalyzeTab } from '../ai/AnalyzeTab';
 import { useI18n } from '../../i18n';
 
 interface ComparisonViewProps {
@@ -68,7 +68,8 @@ export function ComparisonView({
   const [entries, setEntries] = useState<ComparisonEntry[]>([]);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  const [aiOpen, setAiOpen] = useState(false);
+  const [aiRunToken, setAiRunToken] = useState(0);
+  const [mode, setMode] = useState<'overview' | 'analysis'>('overview');
   const { t } = useI18n();
 
   useEffect(() => {
@@ -156,7 +157,13 @@ export function ComparisonView({
         </div>
         <div className="conversation-actions">
           {aiReady && selected.length >= 2 && (
-            <button className="ui-button" onClick={() => setAiOpen(true)}>
+            <button
+              className="ui-button"
+              onClick={() => {
+                setMode('analysis');
+                setAiRunToken((value) => value + 1);
+              }}
+            >
               {t('ai.analyze')}
             </button>
           )}
@@ -165,18 +172,28 @@ export function ComparisonView({
       </header>
 
       <div className="conversation-toolbar">
-        <Text className="toolbar-label">Выберите 2–4 разговора</Text>
-        <div className="toolbar-filters">
-          <PeriodFilter
-            value={period}
-            onChange={setPeriod}
-            timezone={timezone}
-          />
-          <GranularitySelect
-            value={granularity}
-            onChange={onGranularityChange}
-          />
-        </div>
+        <TabList
+          selectedValue={mode}
+          onTabSelect={(_, item) =>
+            setMode(item.value === 'analysis' ? 'analysis' : 'overview')
+          }
+        >
+          <Tab value="overview">{t('tabs.overview')}</Tab>
+          <Tab value="analysis">{t('tabs.analysis')}</Tab>
+        </TabList>
+        {mode === 'overview' && (
+          <div className="toolbar-filters">
+            <PeriodFilter
+              value={period}
+              onChange={setPeriod}
+              timezone={timezone}
+            />
+            <GranularitySelect
+              value={granularity}
+              onChange={onGranularityChange}
+            />
+          </div>
+        )}
       </div>
 
       <div className="compare-picker" role="group" aria-label="Кого сравниваем">
@@ -198,7 +215,15 @@ export function ComparisonView({
         })}
       </div>
 
-      {error ? (
+      {mode === 'analysis' ? (
+        <AnalyzeTab
+          kind="comparison"
+          runToken={aiRunToken}
+          run={() =>
+            native.analyzeComparison(selected, period, timezone, granularity)
+          }
+        />
+      ) : error ? (
         <p className="empty-note">{error}</p>
       ) : (
         <ComparisonGrid
@@ -208,14 +233,6 @@ export function ComparisonView({
           granularity={granularity}
         />
       )}
-      <AiAnalysisDialog
-        open={aiOpen}
-        title={t('ai.titleCompare')}
-        onClose={() => setAiOpen(false)}
-        run={() =>
-          native.analyzeComparison(selected, period, timezone, granularity)
-        }
-      />
     </article>
   );
 }

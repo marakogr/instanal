@@ -445,6 +445,117 @@
     animation: none;
   }
 }
+.analysis-list {
+  padding-top: 16px;
+}
+.analysis-table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 14px;
+}
+.analysis-table caption {
+  text-align: left;
+  color: #a8a8a8;
+  font-size: 12px;
+  padding-bottom: 8px;
+}
+.analysis-table th {
+  text-align: left;
+  font-weight: 500;
+  color: #a8a8a8;
+  border-bottom: 1px solid #363636;
+  padding: 8px;
+}
+.analysis-table td {
+  padding: 10px 8px;
+  border-bottom: 1px solid #262626;
+  color: #f5f5f5;
+  vertical-align: top;
+}
+.analysis-table th.numeric,
+.analysis-table td.numeric {
+  text-align: right;
+  font-variant-numeric: tabular-nums;
+}
+.analysis-open {
+  background: none;
+  border: 0;
+  padding: 0;
+  color: #0095f6;
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+.analysis-open:hover {
+  text-decoration: underline;
+}
+.analysis-view {
+  padding-top: 16px;
+}
+.analysis-view__bar {
+  display: flex;
+  justify-content: space-between;
+  gap: 12px;
+  margin-bottom: 10px;
+}
+.analysis-running {
+  padding-top: 24px;
+}
+.markdown {
+  color: #f5f5f5;
+  font-size: 14px;
+  line-height: 22px;
+  max-width: 900px;
+}
+.markdown h3,
+.markdown h4,
+.markdown h5 {
+  margin: 18px 0 8px;
+  color: #f5f5f5;
+}
+.markdown p {
+  margin: 0 0 12px;
+}
+.markdown ul,
+.markdown ol {
+  margin: 0 0 12px;
+  padding-left: 22px;
+}
+.markdown li {
+  margin: 4px 0;
+}
+.markdown code {
+  background: #2b2b2b;
+  border-radius: 4px;
+  padding: 1px 5px;
+  font-family: ui-monospace, monospace;
+  font-size: 12px;
+}
+.markdown pre {
+  background: #1c1c1c;
+  border: 1px solid #363636;
+  border-radius: 8px;
+  padding: 12px;
+  overflow: auto;
+}
+.markdown pre code {
+  background: none;
+  padding: 0;
+}
+.markdown a {
+  color: #0095f6;
+}
+.markdown blockquote {
+  margin: 0 0 12px;
+  padding-left: 12px;
+  border-left: 3px solid #454545;
+  color: #a8a8a8;
+}
+.markdown hr {
+  border: 0;
+  border-top: 1px solid #363636;
+  margin: 16px 0;
+}
 .period-filter__custom {
   display: flex;
   flex-wrap: wrap;

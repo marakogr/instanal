@@ -81,6 +81,46 @@ pub struct MessagePage {
     pub page_size: usize,
 }
 
+#[derive(Debug, Serialize)]
+pub struct AnalysisSummary {
+    pub id: i64,
+    pub kind: String,
+    pub conversation_id: Option<String>,
+    pub created_at: i64,
+    pub provider: String,
+    pub model: String,
+    pub period: String,
+    pub granularity: String,
+    pub characters: usize,
+}
+
+#[derive(Debug, Serialize)]
+pub struct AnalysisRecord {
+    pub id: i64,
+    pub kind: String,
+    pub conversation_id: Option<String>,
+    pub targets: Vec<String>,
+    pub period: String,
+    pub timezone: String,
+    pub granularity: String,
+    pub provider: String,
+    pub model: String,
+    pub body: String,
+    pub created_at: i64,
+}
+
+pub struct NewAnalysis<'a> {
+    pub kind: &'a str,
+    pub conversation_id: Option<&'a str>,
+    pub targets: &'a [String],
+    pub period: &'a str,
+    pub timezone: &'a str,
+    pub granularity: &'a str,
+    pub provider: &'a str,
+    pub model: &'a str,
+    pub body: &'a str,
+}
+
 pub struct Store {
     connection: Connection,
 }
@@ -96,7 +136,7 @@ impl Store {
         let version: i64 = connection
             .pragma_query_value(None, "user_version", |row| row.get(0))
             .map_err(|_| StoreError::Database)?;
-        if version > 2 {
+        if version > 3 {
             return Err(StoreError::UnsupportedSchema);
         }
         connection.execute_batch("PRAGMA foreign_keys=ON;
@@ -108,7 +148,14 @@ impl Store {
                 conversation_id TEXT NOT NULL, imported_at INTEGER NOT NULL,
                 added INTEGER NOT NULL, updated INTEGER NOT NULL, unchanged INTEGER NOT NULL);
             CREATE INDEX IF NOT EXISTS imports_conversation ON imports(conversation_id,imported_at);
-            PRAGMA user_version=2;").map_err(|_| StoreError::Database)?;
+            CREATE TABLE IF NOT EXISTS analyses (id INTEGER PRIMARY KEY AUTOINCREMENT,
+                kind TEXT NOT NULL, conversation_id TEXT, targets TEXT NOT NULL,
+                period TEXT NOT NULL, timezone TEXT NOT NULL, granularity TEXT NOT NULL,
+                provider TEXT NOT NULL, model TEXT NOT NULL, body TEXT NOT NULL,
+                created_at INTEGER NOT NULL);
+            CREATE INDEX IF NOT EXISTS analyses_conversation ON analyses(conversation_id,created_at);
+            CREATE INDEX IF NOT EXISTS analyses_kind ON analyses(kind,created_at);
+            PRAGMA user_version=3;").map_err(|_| StoreError::Database)?;
         Ok(Self { connection })
     }
 
@@ -370,6 +417,108 @@ impl Store {
             .optional()
             .map_err(|_| StoreError::Database)?;
         decode(&payload.ok_or(StoreError::InvalidSelection)?)
+    }
+
+    pub fn save_analysis(&mut self, analysis: NewAnalysis<'_>) -> Result<AnalysisRecord> {
+        if analysis.body.trim().is_empty() || analysis.body.len() > 40_000 {
+            return Err(StoreError::InvalidSelection);
+        }
+        if !matches!(analysis.kind, "conversation" | "comparison") {
+            return Err(StoreError::InvalidSelection);
+        }
+        let targets = serde_json::to_string(analysis.targets).map_err(|_| StoreError::Database)?;
+        let created_at = SystemTime::now()
+            .duration_since(UNIX_EPOCH)
+            .map(|value| value.as_millis() as i64)
+            .unwrap_or_default();
+        self.connection
+            .execute(
+                "INSERT INTO analyses (kind, conversation_id, targets, period, timezone, granularity, provider, model, body, created_at)
+                 VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10)",
+                params![
+                    analysis.kind,
+                    analysis.conversation_id,
+                    targets,
+                    analysis.period,
+                    analysis.timezone,
+                    analysis.granularity,
+                    analysis.provider,
+                    analysis.model,
+                    analysis.body,
+                    created_at
+                ],
+            )
+            .map_err(|_| StoreError::Database)?;
+        self.analysis(self.connection.last_insert_rowid())
+    }
+
+    pub fn analyses(
+        &self,
+        conversation_id: Option<&str>,
+        kind: Option<&str>,
+    ) -> Result<Vec<AnalysisSummary>> {
+        let mut statement = self
+            .connection
+            .prepare(
+                "SELECT id, kind, conversation_id, created_at, provider, model, period, granularity, body
+                 FROM analyses
+                 WHERE (?1 IS NULL OR conversation_id = ?1) AND (?2 IS NULL OR kind = ?2)
+                 ORDER BY created_at DESC, id DESC",
+            )
+            .map_err(|_| StoreError::Database)?;
+        let rows = statement
+            .query_map(params![conversation_id, kind], |row| {
+                let body: String = row.get(8)?;
+                Ok(AnalysisSummary {
+                    id: row.get(0)?,
+                    kind: row.get(1)?,
+                    conversation_id: row.get(2)?,
+                    created_at: row.get(3)?,
+                    provider: row.get(4)?,
+                    model: row.get(5)?,
+                    period: row.get(6)?,
+                    granularity: row.get(7)?,
+                    characters: body.chars().count(),
+                })
+            })
+            .map_err(|_| StoreError::Database)?;
+        rows.collect::<std::result::Result<Vec<_>, _>>()
+            .map_err(|_| StoreError::Database)
+    }
+
+    pub fn analysis(&self, id: i64) -> Result<AnalysisRecord> {
+        self.connection
+            .query_row(
+                "SELECT id, kind, conversation_id, targets, period, timezone, granularity, provider, model, body, created_at
+                 FROM analyses WHERE id=?1",
+                [id],
+                |row| {
+                    let targets: String = row.get(3)?;
+                    Ok(AnalysisRecord {
+                        id: row.get(0)?,
+                        kind: row.get(1)?,
+                        conversation_id: row.get(2)?,
+                        targets: serde_json::from_str(&targets).unwrap_or_default(),
+                        period: row.get(4)?,
+                        timezone: row.get(5)?,
+                        granularity: row.get(6)?,
+                        provider: row.get(7)?,
+                        model: row.get(8)?,
+                        body: row.get(9)?,
+                        created_at: row.get(10)?,
+                    })
+                },
+            )
+            .optional()
+            .map_err(|_| StoreError::Database)?
+            .ok_or(StoreError::InvalidSelection)
+    }
+
+    pub fn delete_analysis(&mut self, id: i64) -> Result<()> {
+        self.connection
+            .execute("DELETE FROM analyses WHERE id=?1", [id])
+            .map_err(|_| StoreError::Database)?;
+        Ok(())
     }
 }
 

@@ -19,6 +19,19 @@ import '../../src/styles.css';
 
 const params = new URLSearchParams(location.search);
 const aiEnabled = params.has('ai');
+const analysisRecord = {
+  id: 1,
+  kind: 'conversation',
+  conversation_id: 'synthetic-arina',
+  targets: ['synthetic-arina'],
+  period: '"custom"',
+  timezone: 'UTC',
+  granularity: '"week"',
+  provider: 'open_code_go',
+  model: 'deepseek-v4.1-flash',
+  body: '## Наблюдения\n\n- **Отправок** больше, чем получено.\n- Гипотеза: интерес к контенту выше взаимного.\n\n[источник](https://example.com)',
+  created_at: Date.UTC(2026, 11, 11, 15, 0),
+};
 
 let conversations: ConversationSummary[] = params.has('empty')
   ? []
@@ -99,11 +112,27 @@ mockIPC((command, args) => {
       return null;
     case 'analyze_conversation':
     case 'analyze_comparison':
-      return {
-        provider: 'open_code_go',
-        model: 'deepseek-v4.1-flash',
-        text: 'Наблюдение: отправок больше, чем получено.\nГипотеза: интерес к контенту выше взаимного.',
-      };
+      return analysisRecord;
+    case 'list_analyses':
+      return aiEnabled
+        ? [
+            {
+              id: analysisRecord.id,
+              kind: args?.kind ?? 'conversation',
+              conversation_id: args?.conversationId ?? null,
+              created_at: analysisRecord.created_at,
+              provider: analysisRecord.provider,
+              model: analysisRecord.model,
+              period: analysisRecord.period,
+              granularity: analysisRecord.granularity,
+              characters: analysisRecord.body.length,
+            },
+          ]
+        : [];
+    case 'get_analysis':
+      return analysisRecord;
+    case 'delete_analysis':
+      return null;
     case 'delete_conversation':
       conversations = conversations.filter((item) => item.id !== args!.id);
       return;

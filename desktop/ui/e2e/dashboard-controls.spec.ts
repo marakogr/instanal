@@ -186,7 +186,7 @@ test('settings keep the footer visible while only the content scrolls', async ({
   await page.screenshot({ path: 'test-results/settings-footer.png' });
 });
 
-test('AI analysis is hidden until connected and shows aggregate-only result', async ({
+test('AI analysis opens the Analysis tab, renders markdown and keeps a list', async ({
   page,
 }) => {
   await page.goto('/e2e/fixtures/dashboard.html');
@@ -194,19 +194,44 @@ test('AI analysis is hidden until connected and shows aggregate-only result', as
     page.getByRole('button', { name: 'Проанализировать' }),
   ).toHaveCount(0);
   await page.goto('/e2e/fixtures/dashboard.html?ai');
-  await expect(
-    page.getByRole('button', { name: 'Проанализировать' }),
-  ).toBeVisible();
   await page.getByRole('button', { name: 'Проанализировать' }).click();
+  await expect(page.getByRole('tab', { name: 'Анализ' })).toHaveAttribute(
+    'aria-selected',
+    'true',
+  );
   await expect(
-    page.getByText(/Наблюдение: отправок больше, чем получено/),
+    page.getByRole('heading', { name: 'Наблюдения' }),
   ).toBeVisible();
+  await expect(
+    page.getByRole('link', { name: 'источник' }),
+  ).toHaveAttribute('href', 'https://example.com');
   await expect(page.locator('.ai-meta')).toContainText('deepseek-v4.1-flash');
-  await page
-    .locator('.modal-actions')
-    .getByRole('button', { name: 'Закрыть' })
-    .click();
-  await expect(page.getByRole('dialog')).toHaveCount(0);
+  expect(await page.getByRole('dialog').count()).toBe(0);
+  await page.screenshot({ path: 'test-results/analysis-tab.png', fullPage: false });
+
+  await page.getByRole('button', { name: /К списку/ }).click();
+  await expect(page.getByText('История анализов')).toBeVisible();
+  await expect(page.locator('.analysis-table tbody tr')).toHaveCount(1);
+  await expect(
+    page.locator('.analysis-table').getByText(/open_code_go/),
+  ).toBeVisible();
+  await page.locator('.analysis-open').first().click();
+  await expect(
+    page.getByRole('heading', { name: 'Наблюдения' }),
+  ).toBeVisible();
+});
+
+test('comparison analysis uses its own Analysis tab', async ({ page }) => {
+  await page.goto('/e2e/fixtures/dashboard.html?ai');
+  await page.getByRole('button', { name: 'Сравнить друзей' }).click();
+  await page.getByRole('button', { name: 'Проанализировать' }).click();
+  await expect(page.getByRole('tab', { name: 'Анализ' })).toHaveAttribute(
+    'aria-selected',
+    'true',
+  );
+  await expect(
+    page.getByRole('heading', { name: 'Наблюдения' }),
+  ).toBeVisible();
 });
 
 test('settings expose AI provider form without returning a stored key', async ({

@@ -5,8 +5,7 @@ import { DashboardGrid } from '../dashboard/DashboardGrid';
 import type { WidgetId } from '../dashboard/catalog';
 import { ChatView } from '../messages/ChatView';
 import { ImportHistory } from '../import/ImportHistory';
-import { AiAnalysisDialog } from '../ai/AiAnalysisDialog';
-import {
+import { AnalyzeTab } from '../ai/AnalyzeTab';import {
   native,
   type ConversationSummary,
   type DashboardData,
@@ -51,13 +50,13 @@ export function FriendView({
   onGranularityChange,
   aiReady = false,
 }: FriendViewProps) {
-  const [tab, setTab] = useState<'overview' | 'messages' | 'imports'>(
-    'overview',
-  );
+  const [tab, setTab] = useState<
+    'overview' | 'messages' | 'imports' | 'analysis'
+  >('overview');
   const [period, setPeriod] = useState<Period>('all');
   const [data, setData] = useState<DashboardData | null>(null);
   const [error, setError] = useState<string | null>(null);
-  const [aiOpen, setAiOpen] = useState(false);
+  const [aiRunToken, setAiRunToken] = useState(0);
   const { t } = useI18n();
 
   useEffect(() => {
@@ -101,24 +100,34 @@ export function FriendView({
       <div className="conversation-toolbar">
         <TabList
           selectedValue={tab}
-          onTabSelect={(_, item) =>
+          onTabSelect={(_, item) => {
+            const value = String(item.value);
             setTab(
-              item.value === 'messages'
+              value === 'messages'
                 ? 'messages'
-                : item.value === 'imports'
+                : value === 'imports'
                   ? 'imports'
-                  : 'overview',
-            )
-          }
+                  : value === 'analysis'
+                    ? 'analysis'
+                    : 'overview',
+            );
+          }}
         >
           <Tab value="overview">{t('tabs.overview')}</Tab>
           <Tab value="messages">{t('tabs.messages')}</Tab>
           <Tab value="imports">{t('tabs.imports')}</Tab>
+          <Tab value="analysis">{t('tabs.analysis')}</Tab>
         </TabList>
         {tab === 'overview' && (
           <div className="toolbar-filters">
             {aiReady && (
-              <button className="ui-button" onClick={() => setAiOpen(true)}>
+              <button
+                className="ui-button"
+                onClick={() => {
+                  setTab('analysis');
+                  setAiRunToken((value) => value + 1);
+                }}
+              >
                 {t('ai.analyze')}
               </button>
             )}
@@ -152,6 +161,20 @@ export function FriendView({
           conversationId={conversation.id}
           isDemo={isDemo}
           timezone={timezone}
+        />
+      ) : tab === 'analysis' ? (
+        <AnalyzeTab
+          kind="conversation"
+          conversationId={conversation.id}
+          runToken={aiRunToken}
+          run={() =>
+            native.analyzeConversation(
+              conversation.id,
+              period,
+              timezone,
+              granularity,
+            )
+          }
         />
       ) : error ? (
         <p className="empty-note">{error}</p>
@@ -187,19 +210,6 @@ export function FriendView({
           </footer>
         </>
       )}
-      <AiAnalysisDialog
-        open={aiOpen}
-        title={t('ai.titleChat')}
-        onClose={() => setAiOpen(false)}
-        run={() =>
-          native.analyzeConversation(
-            conversation.id,
-            period,
-            timezone,
-            granularity,
-          )
-        }
-      />
     </article>
   );
 }

@@ -181,6 +181,32 @@ export interface AiAnalysis {
   text: string;
 }
 
+export interface AnalysisSummary {
+  id: number;
+  kind: 'conversation' | 'comparison';
+  conversation_id: string | null;
+  created_at: number;
+  provider: string;
+  model: string;
+  period: string;
+  granularity: string;
+  characters: number;
+}
+
+export interface AnalysisRecord {
+  id: number;
+  kind: 'conversation' | 'comparison';
+  conversation_id: string | null;
+  targets: string[];
+  period: string;
+  timezone: string;
+  granularity: string;
+  provider: string;
+  model: string;
+  body: string;
+  created_at: number;
+}
+
 export const native = {
   chooseHar: () => invoke<Preview | null>('choose_har'),
   collectHistory: (
@@ -240,7 +266,7 @@ export const native = {
     timezone: string,
     granularity: Granularity,
   ) =>
-    invoke<AiAnalysis>('analyze_conversation', {
+    invoke<AnalysisRecord>('analyze_conversation', {
       id,
       period,
       timezone,
@@ -252,10 +278,17 @@ export const native = {
     timezone: string,
     granularity: Granularity,
   ) =>
-    invoke<AiAnalysis>('analyze_comparison', {
+    invoke<AnalysisRecord>('analyze_comparison', {
       ids,
       period,
       timezone,
       granularity,
     }),
+  listAnalyses: (conversationId?: string | null, kind?: 'conversation' | 'comparison') =>
+    invoke<AnalysisSummary[]>('list_analyses', {
+      conversationId: conversationId ?? null,
+      kind: kind ?? null,
+    }),
+  getAnalysis: (id: number) => invoke<AnalysisRecord>('get_analysis', { id }),
+  deleteAnalysis: (id: number) => invoke<void>('delete_analysis', { id }),
 };

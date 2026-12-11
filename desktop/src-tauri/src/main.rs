@@ -5,7 +5,7 @@ mod ai;
 
 use std::{fs::File, io::BufReader, path::{Path, PathBuf}, process::Command, sync::{Arc, Mutex}};
 
-use instanal_core::{archive::{Archive, ConversationPreview, parse_har}, metrics::{DashboardData, Granularity, Period}, store::{ComparisonEntry, ConversationSummary, ImportEvent, ImportResult, MessagePage, Store}};
+use instanal_core::{archive::{Archive, ConversationPreview, parse_har}, metrics::{DashboardData, Granularity, Period}, store::{AnalysisRecord, AnalysisSummary, ComparisonEntry, ConversationSummary, ImportEvent, ImportResult, MessagePage, NewAnalysis, Store}};
 use serde::{Deserialize, Serialize};
 use tauri::{Manager, State};
 use tauri_plugin_dialog::DialogExt;
@@ -414,18 +414,34 @@ async fn analyze_conversation(
     timezone: String,
     granularity: Granularity,
     state: State<'_, AppState>,
-) -> Result<ai::AiAnalysis, String> {
+) -> Result<AnalysisRecord, String> {
     if !ai::valid_request(period, granularity) {
         return Err("invalid_selection".to_owned());
     }
     let database = state.database.clone();
     let dir = state.data_dir.clone();
     tauri::async_runtime::spawn_blocking(move || {
-        let store = Store::open(&database).map_err(|error| error.to_string())?;
+        let period_json = serde_json::to_string(&period).map_err(|_| "invalid_selection")?;
+        let granularity_json =
+            serde_json::to_string(&granularity).map_err(|_| "invalid_selection")?;
+        let mut store = Store::open(&database).map_err(|error| error.to_string())?;
         let data = store
             .dashboard(&id, period, &timezone, granularity)
             .map_err(|error| error.to_string())?;
-        ai::analyze_conversation(&dir, &data, &timezone)
+        let analysis = ai::analyze_conversation(&dir, &data, &timezone)?;
+        store
+            .save_analysis(NewAnalysis {
+                kind: "conversation",
+                conversation_id: Some(&id),
+                targets: std::slice::from_ref(&id),
+                period: &period_json,
+                timezone: &timezone,
+                granularity: &granularity_json,
+                provider: &analysis.provider,
+                model: &analysis.model,
+                body: &analysis.text,
+            })
+            .map_err(|error| error.to_string())
     })
     .await
     .map_err(|_| "internal_error".to_owned())?
@@ -438,14 +454,17 @@ async fn analyze_comparison(
     timezone: String,
     granularity: Granularity,
     state: State<'_, AppState>,
-) -> Result<ai::AiAnalysis, String> {
+) -> Result<AnalysisRecord, String> {
     if !(2..=4).contains(&ids.len()) || !ai::valid_request(period, granularity) {
         return Err("invalid_selection".to_owned());
     }
     let database = state.database.clone();
     let dir = state.data_dir.clone();
     tauri::async_runtime::spawn_blocking(move || {
-        let store = Store::open(&database).map_err(|error| error.to_string())?;
+        let period_json = serde_json::to_string(&period).map_err(|_| "invalid_selection")?;
+        let granularity_json =
+            serde_json::to_string(&granularity).map_err(|_| "invalid_selection")?;
+        let mut store = Store::open(&database).map_err(|error| error.to_string())?;
         let mut dashboards = Vec::with_capacity(ids.len());
         for id in &ids {
             dashboards.push(
@@ -454,7 +473,60 @@ async fn analyze_comparison(
                     .map_err(|error| error.to_string())?,
             );
         }
-        ai::analyze_comparison(&dir, &dashboards, &timezone)
+        let analysis = ai::analyze_comparison(&dir, &dashboards, &timezone)?;
+        store
+            .save_analysis(NewAnalysis {
+                kind: "comparison",
+                conversation_id: None,
+                targets: &ids,
+                period: &period_json,
+                timezone: &timezone,
+                granularity: &granularity_json,
+                provider: &analysis.provider,
+                model: &analysis.model,
+                body: &analysis.text,
+            })
+            .map_err(|error| error.to_string())
+    })
+    .await
+    .map_err(|_| "internal_error".to_owned())?
+}
+
+#[tauri::command]
+async fn list_analyses(
+    conversation_id: Option<String>,
+    kind: Option<String>,
+    state: State<'_, AppState>,
+) -> Result<Vec<AnalysisSummary>, String> {
+    let database = state.database.clone();
+    tauri::async_runtime::spawn_blocking(move || {
+        Store::open(&database)
+            .and_then(|store| store.analyses(conversation_id.as_deref(), kind.as_deref()))
+            .map_err(|error| error.to_string())
+    })
+    .await
+    .map_err(|_| "internal_error".to_owned())?
+}
+
+#[tauri::command]
+async fn get_analysis(id: i64, state: State<'_, AppState>) -> Result<AnalysisRecord, String> {
+    let database = state.database.clone();
+    tauri::async_runtime::spawn_blocking(move || {
+        Store::open(&database)
+            .and_then(|store| store.analysis(id))
+            .map_err(|error| error.to_string())
+    })
+    .await
+    .map_err(|_| "internal_error".to_owned())?
+}
+
+#[tauri::command]
+async fn delete_analysis(id: i64, state: State<'_, AppState>) -> Result<(), String> {
+    let database = state.database.clone();
+    tauri::async_runtime::spawn_blocking(move || {
+        Store::open(&database)
+            .and_then(|mut store| store.delete_analysis(id))
+            .map_err(|error| error.to_string())
     })
     .await
     .map_err(|_| "internal_error".to_owned())?
@@ -495,7 +567,10 @@ fn main() {
             save_ai_settings,
             clear_ai_settings,
             analyze_conversation,
-            analyze_comparison
+            analyze_comparison,
+            list_analyses,
+            get_analysis,
+            delete_analysis
         ])
         .run(tauri::generate_context!())
         .expect("Instanal could not start");
