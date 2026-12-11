@@ -558,9 +558,11 @@ body.modal-open .app-shell {
 }
 .modal-surface {
   position: relative;
+  display: flex;
+  flex-direction: column;
   width: min(600px, 100%);
   max-height: calc(100vh - 48px);
-  overflow: auto;
+  overflow: hidden;
   padding: 24px;
   border: 1px solid #333333;
   border-radius: 16px;
@@ -579,6 +581,7 @@ body.modal-open .app-shell {
   line-height: 26px;
   font-weight: 600;
   letter-spacing: -0.3px;
+  flex: none;
 }
 .modal-close {
   position: absolute;
@@ -587,12 +590,27 @@ body.modal-open .app-shell {
 }
 .modal-content {
   color: #a8a8a8;
+  min-height: 0;
+  overflow-y: auto;
+  padding-right: 4px;
+  scrollbar-width: thin;
+  scrollbar-color: #565656 transparent;
 }
 .modal-actions {
   display: flex;
+  flex: none;
   justify-content: flex-end;
   gap: 8px;
-  margin-top: 20px;
+  margin-top: 16px;
+  padding-top: 16px;
+  border-top: 1px solid #363636;
+  background: inherit;
+}
+.ai-settings .settings-field {
+  margin: 12px 0;
+}
+.ai-settings .dialog-button-row {
+  margin-top: 14px;
 }
 .widget-options {
   display: flex;

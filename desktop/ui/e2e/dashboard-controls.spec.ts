@@ -165,6 +165,27 @@ test('timezone is in settings, periods reach the backend and upload-history filt
   await expect(page.getByLabel('Часовой пояс')).toHaveCount(0);
 });
 
+test('settings keep the footer visible while only the content scrolls', async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 620, height: 800 });
+  await page.goto('/e2e/fixtures/dashboard.html');
+  await page.getByRole('button', { name: 'Настройки', exact: true }).click();
+  const actions = page.locator('.modal-actions');
+  await expect(actions.getByRole('button', { name: 'Готово' })).toBeVisible();
+  const before = await actions.boundingBox();
+  await page
+    .locator('.modal-content')
+    .evaluate((element) => (element.scrollTop = element.scrollHeight));
+  const after = await actions.boundingBox();
+  expect(after?.y).toBe(before?.y);
+  const surface = await page.locator('.modal-surface').boundingBox();
+  expect((after?.y ?? 0) + (after?.height ?? 0)).toBeLessThanOrEqual(
+    (surface?.y ?? 0) + (surface?.height ?? 0) + 1,
+  );
+  await page.screenshot({ path: 'test-results/settings-footer.png' });
+});
+
 test('AI analysis is hidden until connected and shows aggregate-only result', async ({
   page,
 }) => {

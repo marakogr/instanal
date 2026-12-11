@@ -30,7 +30,10 @@
   color: #a8a8a8;
 }
 .history-wizard .modal-actions {
-  display: block;
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  gap: 10px;
   margin-top: 20px;
 }
 .history-wizard button,
