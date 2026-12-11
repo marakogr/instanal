@@ -357,17 +357,74 @@ fn http_error(status: u16) -> String {
     .to_owned()
 }
 
+/// Provider messages may echo request details; keep the code, the status and a
+/// short single-line message, never headers or the key.
+fn sanitize_detail(raw: &str) -> String {
+    let single = raw
+        .chars()
+        .map(|c| if c.is_control() { ' ' } else { c })
+        .collect::<String>();
+    single.split_whitespace().collect::<Vec<_>>().join(" ")
+        .chars()
+        .take(240)
+        .collect()
+}
+
+fn error_detail(body: &str) -> Option<String> {
+    let value: Value = serde_json::from_str(body).ok()?;
+    let message = value["error"]["message"]
+        .as_str()
+        .or_else(|| value["message"].as_str())
+        .or_else(|| value["detail"].as_str())?;
+    let detail = sanitize_detail(message);
+    (!detail.is_empty()).then_some(detail)
+}
+
+fn response_shape(value: &Value) -> String {
+    let choices = value["choices"].as_array().map_or(0, Vec::len);
+    let finish = value["choices"][0]["finish_reason"].as_str().unwrap_or("-");
+    let content = &value["choices"][0]["message"]["content"];
+    let content_kind = match content {
+        Value::String(text) => format!("string({})", text.chars().count()),
+        Value::Array(parts) => format!("array({})", parts.len()),
+        Value::Null => "null".to_owned(),
+        Value::Object(_) => "object".to_owned(),
+        _ => "other".to_owned(),
+    };
+    let keys = value
+        .as_object()
+        .map(|map| map.keys().cloned().collect::<Vec<_>>().join(","))
+        .unwrap_or_default();
+    format!("choices={choices}; finish={finish}; content={content_kind}; keys={keys}")
+}
+
+fn is_reasoning_model(model: &str) -> bool {
+    let model = model.to_ascii_lowercase();
+    model.starts_with("o1")
+        || model.starts_with("o3")
+        || model.starts_with("o4")
+        || model.starts_with("gpt-5")
+        || model.starts_with("gpt5")
+}
+
 fn openai_body(model: &str, system: &str, user: &str) -> Value {
-    json!({
+    let mut body = json!({
         "model": model,
         "messages": [
             {"role": "system", "content": system},
             {"role": "user", "content": user},
         ],
-        "temperature": 0.3,
-        "max_tokens": 1200,
         "stream": false,
-    })
+    });
+    let object = body.as_object_mut().expect("json object");
+    if is_reasoning_model(model) {
+        // Reasoning models reject a custom temperature and use the newer cap.
+        object.insert("max_completion_tokens".into(), json!(1200));
+    } else {
+        object.insert("temperature".into(), json!(0.3));
+        object.insert("max_tokens".into(), json!(1200));
+    }
+    body
 }
 
 fn yandex_body(model: &str, folder: &str, system: &str, user: &str) -> Value {
@@ -386,10 +443,33 @@ fn yandex_body(model: &str, folder: &str, system: &str, user: &str) -> Value {
     })
 }
 
+fn text_from_content(content: &Value) -> Option<String> {
+    match content {
+        Value::String(text) => Some(text.clone()),
+        // Some providers return content as typed parts.
+        Value::Array(parts) => {
+            let joined = parts
+                .iter()
+                .filter_map(|part| {
+                    part["text"]
+                        .as_str()
+                        .or_else(|| part["content"].as_str())
+                        .map(str::to_owned)
+                })
+                .collect::<Vec<_>>()
+                .join("");
+            Some(joined)
+        }
+        _ => None,
+    }
+}
+
 fn parse_openai(value: &Value) -> Option<String> {
-    value["choices"][0]["message"]["content"]
-        .as_str()
-        .map(|text| text.trim().to_owned())
+    let message = &value["choices"][0]["message"];
+    let text = text_from_content(&message["content"])
+        .or_else(|| value["choices"][0]["text"].as_str().map(str::to_owned))
+        .or_else(|| value["output_text"].as_str().map(str::to_owned));
+    text.map(|text| text.trim().to_owned())
         .filter(|text| !text.is_empty())
 }
 
@@ -478,17 +558,46 @@ fn send(settings: &AiSettings, system: &str, user: &str) -> Result<String, Strin
             "ai_network".to_owned()
         }
     })?;
-    if !response.status().is_success() {
-        return Err(http_error(response.status().as_u16()));
+    let status = response.status();
+    let body = response
+        .text()
+        .map_err(|_| "ai_invalid_response: тело ответа не прочитано".to_owned())?;
+    if !status.is_success() {
+        let code = http_error(status.as_u16());
+        let detail = error_detail(&body)
+            .unwrap_or_else(|| format!("HTTP {}", status.as_u16()));
+        return Err(format!("{code}: {detail}"));
     }
-    let value: Value = response
-        .json()
-        .map_err(|_| "ai_invalid_response".to_owned())?;
+    let value: Value = serde_json::from_str(&body)
+        .map_err(|_| "ai_invalid_response: ответ не JSON".to_owned())?;
     let text = match spec.wire {
-        Wire::Yandex => parse_yandex(&value),
-        _ => parse_openai(&value),
+        Wire::Yandex => {
+            let alternative_status = value["alternatives"][0]["status"]
+                .as_str()
+                .unwrap_or("missing");
+            if alternative_status != "ALTERNATIVE_STATUS_FINAL" {
+                return Err(format!("ai_filtered: {alternative_status}"));
+            }
+            parse_yandex(&value)
+        }
+        _ => {
+            let finish = value["choices"][0]["finish_reason"].as_str().unwrap_or("");
+            if let Some(refusal) = value["choices"][0]["message"]["refusal"].as_str()
+                && !refusal.trim().is_empty()
+            {
+                return Err(format!("ai_refused: {}", sanitize_detail(refusal)));
+            }
+            if finish == "content_filter" {
+                return Err("ai_filtered: content_filter".to_owned());
+            }
+            let parsed = parse_openai(&value);
+            if parsed.is_none() && finish == "length" {
+                return Err("ai_truncated: finish_reason=length".to_owned());
+            }
+            parsed
+        }
     }
-    .ok_or_else(|| "ai_invalid_response".to_owned())?;
+    .ok_or_else(|| format!("ai_invalid_response: {}", response_shape(&value)))?;
     Ok(text.chars().take(MAX_TEXT).collect())
 }
 
@@ -703,6 +812,39 @@ mod tests {
         assert_eq!(parse_yandex(&yandex).as_deref(), Some("ok"));
         let partial = json!({"alternatives": [{"status": "ALTERNATIVE_STATUS_PARTIAL", "message": {"text": "ok"}}]});
         assert_eq!(parse_yandex(&partial), None);
+    }
+
+    #[test]
+    fn typed_content_parts_are_joined() {
+        let value = json!({"choices": [{"message": {"content": [
+            {"type": "text", "text": "Первая часть. "},
+            {"type": "text", "text": "Вторая."}
+        ]}}]});
+        assert_eq!(parse_openai(&value).as_deref(), Some("Первая часть. Вторая."));
+    }
+
+    #[test]
+    fn reasoning_models_use_the_supported_token_cap_and_no_temperature() {
+        let body = openai_body("gpt-5-mini", "s", "u");
+        assert!(body.get("max_completion_tokens").is_some());
+        assert!(body.get("max_tokens").is_none());
+        assert!(body.get("temperature").is_none());
+        let classic = openai_body("gpt-4o-mini", "s", "u");
+        assert_eq!(classic["max_tokens"], json!(1200));
+        assert_eq!(classic["temperature"], json!(0.3));
+    }
+
+    #[test]
+    fn shape_and_error_details_are_short_and_leak_free() {
+        let shape = response_shape(&json!({"choices": [{"finish_reason": "length", "message": {"content": null}}], "id": "x"}));
+        assert!(shape.contains("choices=1"));
+        assert!(shape.contains("finish=length"));
+        assert!(shape.contains("content=null"));
+        assert!(shape.len() < 200);
+        let detail = error_detail(r#"{"error":{"message":"Model not found\nfor this key"}}"#).unwrap();
+        assert_eq!(detail, "Model not found for this key");
+        assert!(!detail.contains('\n'));
+        assert_eq!(error_detail("not json"), None);
     }
 
     #[test]

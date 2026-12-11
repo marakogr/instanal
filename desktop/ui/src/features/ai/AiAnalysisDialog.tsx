@@ -4,26 +4,47 @@ import type { AiAnalysis } from '../../data/native';
 import { useI18n } from '../../i18n';
 
 function aiErrorText(code: unknown): string {
-  switch (String(code)) {
+  const [head, ...rest] = String(code).split(':');
+  const detail = rest.join(':').trim();
+  let message: string;
+  switch (head) {
     case 'ai_disabled':
-      return 'ИИ-анализ выключен в настройках.';
+      message = 'ИИ-анализ выключен в настройках.';
+      break;
     case 'ai_not_configured':
-      return 'Не подключён провайдер или не сохранён ключ.';
+      message = 'Не подключён провайдер или не сохранён ключ.';
+      break;
     case 'ai_unauthorized':
-      return 'Провайдер отклонил ключ (401/403). Проверьте доступ и модель.';
+      message = 'Провайдер отклонил ключ (401/403). Проверьте доступ и модель.';
+      break;
     case 'ai_rate_limited':
-      return 'Провайдер ограничил запросы. Повторите позже.';
+      message = 'Провайдер ограничил запросы. Повторите позже.';
+      break;
     case 'ai_timeout':
-      return 'Провайдер не ответил за 60 секунд.';
+      message = 'Провайдер не ответил за 60 секунд.';
+      break;
     case 'ai_network':
-      return 'Не удалось связаться с провайдером. Проверьте сеть.';
+      message = 'Не удалось связаться с провайдером. Проверьте сеть.';
+      break;
     case 'ai_provider_unavailable':
-      return 'Провайдер временно недоступен (5xx).';
+      message = 'Провайдер временно недоступен (5xx).';
+      break;
     case 'ai_invalid_response':
-      return 'Провайдер вернул пустой или неподдерживаемый ответ.';
+      message = 'Провайдер вернул пустой или неподдерживаемый ответ.';
+      break;
+    case 'ai_truncated':
+      message = 'Ответ оборвался по лимиту токенов. Увеличьте лимит или смените модель.';
+      break;
+    case 'ai_refused':
+      message = 'Провайдер отказался отвечать.';
+      break;
+    case 'ai_filtered':
+      message = 'Ответ остановлен фильтром провайдера.';
+      break;
     default:
-      return 'Анализ не выполнен.';
+      message = 'Анализ не выполнен.';
   }
+  return detail ? `${message} (${detail})` : message;
 }
 
 export function AiAnalysisDialog({
