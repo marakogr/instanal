@@ -1,5 +1,4 @@
 import { useState } from 'react';
-import { Button, Checkbox } from '@fluentui/react-components';
 import { Options24Regular } from '@fluentui/react-icons';
 import { Modal } from '../../components/Modal';
 import {
@@ -22,48 +21,54 @@ export function ComparisonCustomize({
 
   return (
     <>
-      <Button
-        appearance="secondary"
-        icon={<Options24Regular />}
-        onClick={() => setOpen(true)}
-      >
+      <button className="ui-button" onClick={() => setOpen(true)}>
+        <Options24Regular aria-hidden="true" />
         Настроить сравнение
-      </Button>
+      </button>
       <Modal
         open={open}
         title="Графики сравнения"
+        className="history-wizard"
         onClose={() => setOpen(false)}
         actions={
-          <>
-            <Button onClick={() => onChange([...defaultComparisonWidgets])}>
+          <div className="dialog-button-row">
+            <button
+              className="ui-button"
+              onClick={() => onChange([...defaultComparisonWidgets])}
+            >
               Стандартный набор
-            </Button>
-            <Button appearance="primary" onClick={() => setOpen(false)}>
+            </button>
+            <button
+              className="ui-button ui-button--primary"
+              onClick={() => setOpen(false)}
+            >
               Готово
-            </Button>
-          </>
+            </button>
+          </div>
         }
       >
-        <p className="dialog-text">
+        <p className="history-note">
           Набор графиков общий для режима сравнения и сохраняется отдельно от
-          карточек друзей.
+          карточек чатов.
         </p>
         <div className="widget-options">
           {comparisonCatalog.map((widget) => (
-            <Checkbox
-              key={widget.id}
-              label={widget.title}
-              checked={widgets.includes(widget.id)}
-              onChange={(_, data) =>
-                onChange(
-                  sortComparisonWidgets(
-                    data.checked === true
-                      ? [...widgets, widget.id]
-                      : widgets.filter((id) => id !== widget.id),
-                  ),
-                )
-              }
-            />
+            <label key={widget.id} className="widget-option">
+              <input
+                type="checkbox"
+                checked={widgets.includes(widget.id)}
+                onChange={(event) =>
+                  onChange(
+                    sortComparisonWidgets(
+                      event.target.checked
+                        ? [...widgets, widget.id]
+                        : widgets.filter((id) => id !== widget.id),
+                    ),
+                  )
+                }
+              />
+              {widget.title}
+            </label>
           ))}
         </div>
       </Modal>

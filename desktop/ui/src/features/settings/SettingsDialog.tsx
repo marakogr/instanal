@@ -1,33 +1,221 @@
+import { useEffect, useState } from 'react';
 import { Modal } from '../../components/Modal';
 import { systemTimeZone, timeZones } from '../../app/timezones';
+import {
+  isDesktop,
+  native,
+  type AiProvider,
+  type AiSettingsView,
+} from '../../data/native';
+import { LOCALES, useI18n } from '../../i18n';
+
+const PROVIDERS: {
+  id: AiProvider;
+  label: string;
+  model: string;
+  hint: string;
+}[] = [
+  {
+    id: 'open_ai',
+    label: 'OpenAI',
+    model: 'gpt-4o-mini',
+    hint: 'Нужен API-ключ платформы OpenAI. Подписка ChatGPT Plus доступ к API не даёт — запросы оплачиваются отдельно.',
+  },
+  {
+    id: 'deep_seek',
+    label: 'DeepSeek',
+    model: 'deepseek-chat',
+    hint: 'Ключ из платформы DeepSeek, оплата по токенам.',
+  },
+  {
+    id: 'open_code_go',
+    label: 'OpenCode Go',
+    model: 'deepseek-v4.1-flash',
+    hint: 'Подписка OpenCode Go включает API: создайте ключ в консоли opencode.ai — отдельная оплата за токены не нужна.',
+  },
+  {
+    id: 'giga_chat',
+    label: 'GigaChat',
+    model: 'GigaChat',
+    hint: 'Ключ авторизации из проекта GigaChat; токен доступа запрашивается автоматически.',
+  },
+  {
+    id: 'yandex',
+    label: 'Yandex AI Studio',
+    model: 'yandexgpt-lite',
+    hint: 'API-ключ сервисного аккаунта и folder id. Роль ai.languageModels.user.',
+  },
+  {
+    id: 'custom',
+    label: 'Свой OpenAI-совместимый',
+    model: '',
+    hint: 'Любой OpenAI-совместимый endpoint и Bearer-ключ. Сюда же подходит локальный прокси, который уже авторизован по подписке (OpenCode, Codex и т. п.): http://127.0.0.1:<port>/v1 — http разрешён только для localhost.',
+  },
+];
+
+function aiErrorText(code: unknown): string {
+  switch (String(code)) {
+    case 'invalid_model':
+      return 'Модель должна быть одним словом без пробелов.';
+    case 'invalid_base_url':
+      return 'Адрес API должен начинаться с https:// (http разрешён только для localhost).';
+    case 'invalid_folder':
+      return 'Для Yandex AI Studio нужен идентификатор каталога (folder id).';
+    case 'invalid_key':
+      return 'Ключ пустой или содержит недопустимые символы.';
+    case 'secure_storage_unavailable':
+      return 'Системное хранилище секретов недоступно. Ключ не сохранён.';
+    default:
+      return 'Не удалось сохранить настройки ИИ.';
+  }
+}
 
 export function SettingsDialog({
   open,
   onClose,
   timezone,
   onTimezoneChange,
+  onAiChanged,
 }: {
   open: boolean;
   onClose: () => void;
   timezone: string;
   onTimezoneChange: (zone: string) => void;
+  onAiChanged?: (settings: AiSettingsView | null) => void;
 }) {
+  const [ai, setAi] = useState<AiSettingsView | null>(null);
+  const [provider, setProvider] = useState<AiProvider>('open_ai');
+  const [model, setModel] = useState('gpt-4o-mini');
+  const [baseUrl, setBaseUrl] = useState('');
+  const [folderId, setFolderId] = useState('');
+  const [apiKey, setApiKey] = useState('');
+  const [enabled, setEnabled] = useState(false);
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const [notice, setNotice] = useState<string | null>(null);
+  const { locale, setLocale, t } = useI18n();
+
+  useEffect(() => {
+    if (!open) return;
+    setError(null);
+    setNotice(null);
+    setApiKey('');
+    if (!isDesktop()) return;
+    let cancelled = false;
+    native
+      .aiSettings()
+      .then((settings) => {
+        if (cancelled) return;
+        setAi(settings);
+        setProvider(settings.provider);
+        setModel(settings.model);
+        setBaseUrl(settings.base_url);
+        setFolderId(settings.folder_id ?? '');
+        setEnabled(settings.enabled);
+        onAiChanged?.(settings);
+      })
+      .catch(() => {
+        if (!cancelled) setError('Не удалось прочитать настройки ИИ.');
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [open, onAiChanged]);
+
+  function chooseProvider(next: AiProvider) {
+    setProvider(next);
+    const preset = PROVIDERS.find((item) => item.id === next);
+    if (preset) setModel(preset.model);
+    setBaseUrl('');
+    setError(null);
+    setNotice(null);
+  }
+
+  async function save() {
+    setBusy(true);
+    setError(null);
+    setNotice(null);
+    try {
+      const saved = await native.saveAiSettings({
+        provider,
+        model: model.trim() || undefined,
+        base_url: baseUrl.trim() || undefined,
+        folder_id: folderId.trim() || undefined,
+        enabled,
+        api_key: apiKey.trim() || undefined,
+      });
+      setAi(saved);
+      setApiKey('');
+      setEnabled(saved.enabled);
+      setNotice(
+        saved.enabled
+          ? 'Подключение сохранено, анализ включён.'
+          : 'Подключение сохранено, анализ выключен.',
+      );
+      onAiChanged?.(saved);
+    } catch (reason) {
+      setError(aiErrorText(reason));
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function remove() {
+    setBusy(true);
+    setError(null);
+    try {
+      await native.clearAiSettings();
+      setAi(null);
+      setProvider('open_ai');
+      setModel('gpt-4o-mini');
+      setBaseUrl('');
+      setFolderId('');
+      setApiKey('');
+      setEnabled(false);
+      setNotice('Подключение удалено, ключ стёрт из системного хранилища.');
+      onAiChanged?.(null);
+    } catch (reason) {
+      setError(aiErrorText(reason));
+    } finally {
+      setBusy(false);
+    }
+  }
+
   return (
     <Modal
       open={open}
       title="Настройки"
       className="history-wizard"
+      canClose={!busy}
       onClose={onClose}
       actions={
-        <button className="ui-button ui-button--primary" onClick={onClose}>
-          Готово
+        <button
+          className="ui-button ui-button--primary"
+          disabled={busy}
+          onClick={onClose}
+        >
+          {t('common.done')}
         </button>
       }
     >
       <label className="settings-field">
-        Часовой пояс
+        {t('settings.language')}
         <select
-          aria-label="Часовой пояс"
+          aria-label={t('settings.language')}
+          value={locale}
+          onChange={(event) => setLocale(event.target.value as typeof locale)}
+        >
+          {LOCALES.map((item) => (
+            <option key={item.id} value={item.id}>
+              {item.label}
+            </option>
+          ))}
+        </select>
+      </label>
+      <label className="settings-field">
+        {t('settings.timezone')}
+        <select
+          aria-label={t('settings.timezone')}
           value={timezone}
           onChange={(event) => onTimezoneChange(event.target.value)}
         >
@@ -44,8 +232,117 @@ export function SettingsDialog({
         className="history-link"
         onClick={() => onTimezoneChange(systemTimeZone)}
       >
-        Использовать системный
+        {t('settings.systemTimezone')}
       </button>
+
+      <section className="ai-settings" aria-label="ИИ-ассистент">
+        <h3>{t('settings.ai.title')}</h3>
+        <p className="history-note">{t('settings.ai.note')}</p>
+        {!isDesktop() ? (
+          <p className="history-note">
+            Настройка доступна в установленном приложении.
+          </p>
+        ) : (
+          <>
+            <label className="settings-field">
+              {t('settings.ai.provider')}
+              <select
+                aria-label={t('settings.ai.provider')}
+                value={provider}
+                onChange={(event) =>
+                  chooseProvider(event.target.value as AiProvider)
+                }
+              >
+                {PROVIDERS.map((item) => (
+                  <option key={item.id} value={item.id}>
+                    {item.label}
+                  </option>
+                ))}
+              </select>
+            </label>
+            <p className="history-note">
+              {PROVIDERS.find((item) => item.id === provider)?.hint}
+            </p>
+            <label className="settings-field">
+              {t('settings.ai.model')}
+              <input
+                aria-label={t('settings.ai.model')}
+                value={model}
+                placeholder="gpt-4o-mini"
+                onChange={(event) => setModel(event.target.value)}
+              />
+            </label>
+            {provider === 'yandex' && (
+              <label className="settings-field">
+                {t('settings.ai.folder')}
+                <input
+                  aria-label={t('settings.ai.folder')}
+                  value={folderId}
+                  placeholder="b1g..."
+                  onChange={(event) => setFolderId(event.target.value)}
+                />
+              </label>
+            )}
+            <label className="settings-field">
+              {t('settings.ai.base')}{' '}
+              {provider === 'custom' ? '' : '(optional)'}
+              <input
+                aria-label={t('settings.ai.base')}
+                value={baseUrl}
+                placeholder="https://…"
+                onChange={(event) => setBaseUrl(event.target.value)}
+              />
+            </label>
+            <label className="settings-field">
+              {t('settings.ai.key')}
+              <input
+                aria-label={t('settings.ai.key')}
+                type="password"
+                autoComplete="off"
+                value={apiKey}
+                placeholder={ai?.configured ? '••••••••' : 'sk-…'}
+                onChange={(event) => setApiKey(event.target.value)}
+              />
+            </label>
+            <label className="widget-option">
+              <input
+                type="checkbox"
+                checked={enabled}
+                onChange={(event) => setEnabled(event.target.checked)}
+              />
+              {t('settings.ai.enable')}
+            </label>
+            <div className="dialog-button-row">
+              <button
+                className="ui-button ui-button--primary"
+                disabled={busy}
+                onClick={() => void save()}
+              >
+                {busy ? '…' : t('settings.ai.save')}
+              </button>
+              {ai?.configured && (
+                <button
+                  className="ui-button"
+                  disabled={busy}
+                  onClick={() => void remove()}
+                >
+                  {t('settings.ai.remove')}
+                </button>
+              )}
+            </div>
+            {notice && (
+              <p className="history-note" role="status">
+                {notice}
+              </p>
+            )}
+          </>
+        )}
+      </section>
+      {error && (
+        <p className="form-error" role="alert">
+          {error}
+        </p>
+      )}
     </Modal>
   );
 }

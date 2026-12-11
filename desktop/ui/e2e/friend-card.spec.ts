@@ -52,8 +52,8 @@ test('period and friend selection update every displayed value', async ({
     .filter({ hasText: 'Reels за выбранный период' });
   await expect(total).toContainText('709');
   await page.getByLabel('Период').selectOption('custom');
-  await page.getByLabel('Начало периода аналитики').fill('2026-09-01');
-  await page.getByLabel('Конец периода аналитики').fill('2026-11-30');
+  await page.getByLabel('С даты').fill('2026-09-01');
+  await page.getByLabel('По дату').fill('2026-11-30');
   await page.getByRole('button', { name: 'Применить' }).click();
   await expect(total).toContainText('415');
   await page.getByRole('button', { name: /Мария.*maria\.demo/ }).click();
@@ -82,8 +82,10 @@ test('messages open as a chat tab with reactions and no system events', async ({
   await expect(
     page.getByRole('heading', { name: 'Алексей', level: 1 }),
   ).toBeVisible();
+  const row = page.locator('.friend-row').first();
+  await row.hover();
   await expect(
-    page.getByRole('button', { name: 'Действия чата' }),
+    row.getByRole('button', { name: 'Действия: Алексей' }),
   ).toBeVisible();
 });
 
@@ -91,7 +93,8 @@ test('widget preferences persist and stay isolated per conversation', async ({
   page,
 }) => {
   await page.goto('/');
-  await page.getByRole('button', { name: 'Действия чата' }).click();
+  await page.locator('.friend-row').first().hover();
+  await page.getByRole('button', { name: 'Действия: Алексей' }).click();
   await page.getByRole('menuitem', { name: 'Настроить карточку' }).click();
   await page
     .getByRole('checkbox', { name: 'Всего Reels', exact: true })
@@ -174,8 +177,9 @@ test('narrow layout stays usable without horizontal overflow', async ({
 }) => {
   await page.goto('/');
   await page.setViewportSize({ width: 600, height: 900 });
+  await expect(page.getByPlaceholder('Поиск по чатам')).toBeVisible();
   await expect(
-    page.getByRole('button', { name: 'Действия чата' }),
+    page.getByRole('button', { name: 'Добавить данные' }),
   ).toBeVisible();
   const overflow = await page.evaluate(
     () => document.documentElement.scrollWidth > window.innerWidth,

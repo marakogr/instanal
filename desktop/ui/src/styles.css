@@ -168,9 +168,9 @@ select {
   background: #151515;
 }
 .conversation {
-  max-width: 1080px;
+  max-width: 1560px;
   margin-inline: auto;
-  padding: 0 40px 64px;
+  padding: 0 32px 64px;
 }
 .conversation-header {
   display: flex;
@@ -212,6 +212,10 @@ select {
   gap: 16px;
   padding: 12px 0;
   border-bottom: 1px solid #262626;
+  position: sticky;
+  top: 0;
+  z-index: 2;
+  background: #151515;
 }
 .toolbar-controls {
   display: flex;

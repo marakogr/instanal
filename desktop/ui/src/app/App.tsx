@@ -10,6 +10,8 @@ import { AddDataMenu, type ImportSource } from '../components/AddDataMenu';
 import { SettingsDialog } from '../features/settings/SettingsDialog';
 import { readTimeZone } from './timezones';
 import { FriendView } from '../features/friends/FriendView';
+import { CustomizeDashboard } from '../features/dashboard/CustomizeDashboard';
+import { DeleteConversationDialog } from '../features/friends/DeleteConversationDialog';
 import { ComparisonView } from '../features/comparison/ComparisonView';
 import { demoConversations } from '../features/friends/demo';
 import {
@@ -27,6 +29,7 @@ import {
 } from '../features/dashboard/layout';
 import type { WidgetId } from '../features/dashboard/catalog';
 import { theme } from './theme';
+import { useI18n } from '../i18n';
 import '../components/controls.css';
 
 function initialLayouts(): FriendLayouts {
@@ -63,7 +66,13 @@ export function App() {
     null,
   );
   const [activity, setActivity] = useState<ImportActivity | null>(null);
+  const [customizeFor, setCustomizeFor] = useState<ConversationSummary | null>(
+    null,
+  );
+  const [deleteFor, setDeleteFor] = useState<ConversationSummary | null>(null);
+  const [aiReady, setAiReady] = useState(false);
   const nextRequest = useRef(0);
+  const { t } = useI18n();
 
   function openImport(source: ImportSource, preferred?: ConversationSummary) {
     setImportOpen(true);
@@ -124,9 +133,24 @@ export function App() {
     void reload();
   }, [reload]);
 
-  function updateWidgets(widgets: WidgetId[]) {
-    if (!selectedId) return;
-    const next = { ...layouts, [selectedId]: widgets };
+  useEffect(() => {
+    if (!isDesktop()) return;
+    let cancelled = false;
+    native
+      .aiSettings()
+      .then((settings) => {
+        if (!cancelled) setAiReady(settings.enabled && settings.configured);
+      })
+      .catch(() => {
+        if (!cancelled) setAiReady(false);
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, []);
+
+  function updateWidgetsFor(id: string, widgets: WidgetId[]) {
+    const next = { ...layouts, [id]: widgets };
     setLayouts(next);
     try {
       localStorage.setItem(layoutStorageKey, serializeLayouts(next));
@@ -152,6 +176,9 @@ export function App() {
         }}
         onImport={openImport}
         onSettings={() => setSettingsOpen(true)}
+        onUpdate={(item) => openImport('instagram', item)}
+        onCustomize={setCustomizeFor}
+        onDelete={setDeleteFor}
         activity={activity}
         onCompare={() => setView('compare')}
         compareActive={view === 'compare'}
@@ -165,37 +192,26 @@ export function App() {
             timezone={timezone}
             granularity={granularity}
             onGranularityChange={changeGranularity}
+            aiReady={aiReady}
           />
         ) : conversation ? (
           <FriendView
             key={conversation.id}
             conversation={conversation}
             widgets={widgetsForFriend(layouts, conversation.id)}
-            onWidgetsChange={updateWidgets}
             isDemo={!isDesktop()}
             timezone={timezone}
             granularity={granularity}
             onGranularityChange={changeGranularity}
-            onUpdate={() => openImport('instagram', conversation)}
-            deletionBlocked={activity?.conversationId === conversation.id}
-            onDelete={
-              isDesktop()
-                ? async () => {
-                    if (activity?.conversationId === conversation.id)
-                      throw new Error('capture_active');
-                    await native.deleteConversation(conversation.id);
-                    await reload();
-                  }
-                : undefined
-            }
+            aiReady={aiReady}
           />
         ) : (
           <section className="empty-state">
-            <h1>Аналитика переписки</h1>
+            <h1>{t('empty.title')}</h1>
             <p>
               {loadError
                 ? 'Не удалось открыть локальную библиотеку.'
-                : 'Добавьте переписку из Instagram или из файла, чтобы увидеть статистику.'}
+                : t('empty.text')}
             </p>
             <AddDataMenu onChoose={openImport} />
           </section>
@@ -213,11 +229,36 @@ export function App() {
           setSelectedId(id);
         }}
       />
+      {customizeFor && (
+        <CustomizeDashboard
+          open
+          widgets={widgetsForFriend(layouts, customizeFor.id)}
+          onChange={(widgets) => updateWidgetsFor(customizeFor.id, widgets)}
+          onClose={() => setCustomizeFor(null)}
+        />
+      )}
+      {deleteFor && (
+        <DeleteConversationDialog
+          open
+          name={deleteFor.name}
+          onOpenChange={(next) => {
+            if (!next) setDeleteFor(null);
+          }}
+          onDelete={async () => {
+            if (isDesktop()) await native.deleteConversation(deleteFor.id);
+            setDeleteFor(null);
+            await reload();
+          }}
+        />
+      )}
       <SettingsDialog
         open={settingsOpen}
         onClose={() => setSettingsOpen(false)}
         timezone={timezone}
         onTimezoneChange={changeTimezone}
+        onAiChanged={(settings) =>
+          setAiReady(Boolean(settings?.enabled && settings.configured))
+        }
       />
     </FluentProvider>
   );

@@ -154,6 +154,33 @@ export function isDesktop(): boolean {
   return '__TAURI_INTERNALS__' in window;
 }
 
+export type AiProvider =
+  'open_ai' | 'deep_seek' | 'open_code_go' | 'giga_chat' | 'yandex' | 'custom';
+
+export interface AiSettingsView {
+  provider: AiProvider;
+  model: string;
+  base_url: string;
+  folder_id: string | null;
+  enabled: boolean;
+  configured: boolean;
+}
+
+export interface AiSettingsInput {
+  provider: AiProvider;
+  model?: string;
+  base_url?: string;
+  folder_id?: string;
+  enabled: boolean;
+  api_key?: string;
+}
+
+export interface AiAnalysis {
+  provider: string;
+  model: string;
+  text: string;
+}
+
 export const native = {
   chooseHar: () => invoke<Preview | null>('choose_har'),
   collectHistory: (
@@ -203,4 +230,32 @@ export const native = {
   deleteConversation: (id: string) =>
     invoke<void>('delete_conversation', { id }),
   importHistory: (id: string) => invoke<ImportEvent[]>('get_imports', { id }),
+  aiSettings: () => invoke<AiSettingsView>('ai_settings'),
+  saveAiSettings: (input: AiSettingsInput) =>
+    invoke<AiSettingsView>('save_ai_settings', { input }),
+  clearAiSettings: () => invoke<void>('clear_ai_settings'),
+  analyzeConversation: (
+    id: string,
+    period: Period,
+    timezone: string,
+    granularity: Granularity,
+  ) =>
+    invoke<AiAnalysis>('analyze_conversation', {
+      id,
+      period,
+      timezone,
+      granularity,
+    }),
+  analyzeComparison: (
+    ids: string[],
+    period: Period,
+    timezone: string,
+    granularity: Granularity,
+  ) =>
+    invoke<AiAnalysis>('analyze_comparison', {
+      ids,
+      period,
+      timezone,
+      granularity,
+    }),
 };

@@ -1,6 +1,7 @@
 import { StrictMode } from 'react';
 import { createRoot } from 'react-dom/client';
 import { App } from './app/App';
+import { I18nProvider } from './i18n';
 import './fonts.css';
 import './styles.css';
 
@@ -9,6 +10,8 @@ if (!root) throw new Error('Application root is missing');
 
 createRoot(root).render(
   <StrictMode>
-    <App />
+    <I18nProvider>
+      <App />
+    </I18nProvider>
   </StrictMode>,
 );

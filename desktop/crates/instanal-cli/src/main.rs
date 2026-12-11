@@ -58,7 +58,12 @@ fn run() -> Result<ExitCode, String> {
         let store = Store::open(&path(db)).map_err(|error| error.to_string())?;
         print_json(
             &store
-                .dashboard(id, period, timezone, instanal_core::metrics::Granularity::Month)
+                .dashboard(
+                    id,
+                    period,
+                    timezone,
+                    instanal_core::metrics::Granularity::Month,
+                )
                 .map_err(|error| error.to_string())?,
         )?;
         return Ok(ExitCode::SUCCESS);

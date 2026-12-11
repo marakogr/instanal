@@ -183,6 +183,74 @@
   background: #262626;
   box-shadow: inset 3px 0 #0095f6;
 }
+.sidebar-primary-actions {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+.sidebar-primary-actions .sidebar-nav-item {
+  flex: 1;
+  min-width: 0;
+}
+.sidebar-primary-actions .action-menu > .ui-button--primary {
+  width: 40px;
+  min-height: 40px;
+  padding: 8px;
+  background: transparent;
+  border-color: transparent;
+  color: #f5f5f5;
+}
+.sidebar-primary-actions .action-menu > .ui-button--primary:hover {
+  background: #262626;
+  border-color: transparent;
+}
+.friend-row {
+  padding: 3px 4px;
+  cursor: default;
+}
+.friend-row__main {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  flex: 1;
+  min-width: 0;
+  min-height: 44px;
+  padding: 8px;
+  border: 0;
+  border-radius: 8px;
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+  appearance: none;
+}
+.friend-row__main:focus-visible {
+  outline: 2px solid #0095f6;
+  outline-offset: -2px;
+}
+.friend-row__menu {
+  display: flex;
+  flex-shrink: 0;
+  opacity: 0;
+  pointer-events: none;
+  transition: opacity 120ms ease-out;
+}
+.friend-row:hover .friend-row__menu,
+.friend-row:focus-within .friend-row__menu {
+  opacity: 1;
+  pointer-events: auto;
+}
+.friend-row__menu .ui-button--icon {
+  width: 32px;
+  min-height: 32px;
+  padding: 6px;
+  background: transparent;
+  border-color: transparent;
+}
+.friend-row__menu .ui-button--icon:hover {
+  background: #363636;
+}
 .sidebar .nav-heading {
   font-size: 12px;
   color: #a8a8a8;
@@ -276,6 +344,49 @@
   font:
     13px system-ui,
     sans-serif;
+}
+.settings-field input {
+  color-scheme: dark;
+  max-width: 100%;
+  padding: 9px 12px;
+  background: #262626;
+  color: #f5f5f5;
+  border: 1px solid #454545;
+  border-radius: 8px;
+  font:
+    13px system-ui,
+    sans-serif;
+}
+.ai-settings {
+  margin-top: 24px;
+  padding-top: 18px;
+  border-top: 1px solid #454545;
+}
+.ai-settings h3 {
+  margin: 0 0 8px;
+  font-size: 15px;
+  color: #f5f5f5;
+}
+.ai-result {
+  margin-top: 14px;
+  padding: 14px;
+  border-radius: 10px;
+  background: #1c1c1c;
+  color: #f5f5f5;
+  font-size: 14px;
+  line-height: 22px;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  max-height: 52vh;
+  overflow-y: auto;
+}
+.ai-meta {
+  margin: 12px 0 0;
+  color: #a8a8a8;
+  font-size: 12px;
+}
+.ai-dialog .modal-surface {
+  width: min(760px, 100%);
 }
 .period-filter__custom {
   display: flex;

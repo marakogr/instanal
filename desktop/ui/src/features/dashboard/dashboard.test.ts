@@ -104,7 +104,8 @@ describe('synthetic preview data', () => {
     expect(friend).toBe(data.totals.reactions_by_friend);
     expect(data.reactions_by_me_types[0]?.emoji).toBe('❤');
   });
-  it('keeps totals stable when the granularity changes', () => {    const month = demoDashboard('demo-alex', 'all', 'UTC', 'month')!;
+  it('keeps totals stable when the granularity changes', () => {
+    const month = demoDashboard('demo-alex', 'all', 'UTC', 'month')!;
     const week = demoDashboard('demo-alex', 'all', 'UTC', 'week')!;
     const day = demoDashboard('demo-alex', 'all', 'UTC', 'day')!;
     expect(week.totals.total).toBe(month.totals.total);

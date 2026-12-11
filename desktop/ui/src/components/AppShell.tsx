@@ -1,14 +1,17 @@
 import { useState, type ReactNode } from 'react';
 import { Input } from '@fluentui/react-components';
 import {
+  MoreHorizontal20Regular,
   Search20Regular,
   People20Regular,
   Settings20Regular,
 } from '@fluentui/react-icons';
+import { ActionMenu } from './ActionMenu';
 import { AddDataMenu, type ImportSource } from './AddDataMenu';
 import { ChatAvatar } from '../features/import/ChatAvatar';
 import type { ImportActivity } from '../features/import/ImportDialog';
 import type { ConversationSummary } from '../data/native';
+import { useI18n } from '../i18n';
 
 interface AppShellProps {
   conversations: readonly ConversationSummary[];
@@ -16,6 +19,9 @@ interface AppShellProps {
   onSelect: (id: string) => void;
   onImport: (source: ImportSource) => void;
   onSettings: () => void;
+  onUpdate: (conversation: ConversationSummary) => void;
+  onCustomize: (conversation: ConversationSummary) => void;
+  onDelete: (conversation: ConversationSummary) => void;
   activity?: ImportActivity | null;
   onCompare: () => void;
   compareActive: boolean;
@@ -45,11 +51,15 @@ export function AppShell({
   onSelect,
   onImport,
   onSettings,
+  onUpdate,
+  onCustomize,
+  onDelete,
   activity,
   onCompare,
   compareActive,
   children,
 }: AppShellProps) {
+  const { t } = useI18n();
   const [query, setQuery] = useState('');
   const normalized = query.trim().toLocaleLowerCase('ru-RU');
   const visible = conversations.filter(
@@ -73,63 +83,93 @@ export function AppShell({
           value={query}
           onChange={(_, data) => setQuery(data.value)}
           contentBefore={<Search20Regular />}
-          placeholder="Поиск по чатам"
-          aria-label="Поиск по чатам"
+          placeholder={t('nav.search')}
+          aria-label={t('nav.search')}
         />
 
-        <button
-          className="sidebar-nav-item"
-          aria-current={compareActive ? 'page' : undefined}
-          onClick={onCompare}
-        >
-          <People20Regular aria-hidden="true" />
-          Сравнить друзей
-        </button>
-        <nav className="friend-nav" aria-label="Чаты">
-          <div className="nav-heading">Чаты</div>
+        <div className="sidebar-primary-actions">
+          <button
+            className="sidebar-nav-item"
+            aria-current={compareActive ? 'page' : undefined}
+            onClick={onCompare}
+          >
+            <People20Regular aria-hidden="true" />
+            {t('nav.compare')}
+          </button>
+          <AddDataMenu onChoose={onImport} compact />
+        </div>
+
+        <nav className="friend-nav" aria-label={t('nav.chats')}>
+          <div className="nav-heading">{t('nav.chats')}</div>
           {visible.map((conversation) => (
-            <button
+            <div
               key={conversation.id}
-              type="button"
               className={`friend-row${conversation.id === selectedId && !compareActive ? ' selected' : ''}`}
               aria-current={
                 conversation.id === selectedId && !compareActive
                   ? 'page'
                   : undefined
               }
-              onClick={() => onSelect(conversation.id)}
             >
-              <ChatAvatar
-                name={conversation.name}
-                group={conversation.is_group === true}
-                loading={activity?.conversationId === conversation.id}
-                progress={activity?.percent}
-                paused={activity?.paused}
-              />
-              <span className="friend-label">
-                <strong>{conversation.name}</strong>
-                {conversation.username &&
-                conversation.username.toLocaleLowerCase() !==
-                  conversation.name.toLocaleLowerCase() ? (
-                  <span className="nick">{conversation.username}</span>
-                ) : null}
+              <button
+                type="button"
+                className="friend-row__main"
+                onClick={() => onSelect(conversation.id)}
+              >
+                <ChatAvatar
+                  name={conversation.name}
+                  group={conversation.is_group === true}
+                  loading={activity?.conversationId === conversation.id}
+                  progress={activity?.percent}
+                  paused={activity?.paused}
+                />
+                <span className="friend-label">
+                  <strong>{conversation.name}</strong>
+                  {conversation.username &&
+                  conversation.username.toLocaleLowerCase() !==
+                    conversation.name.toLocaleLowerCase() ? (
+                    <span className="nick">{conversation.username}</span>
+                  ) : null}
+                </span>
+              </button>
+              <span className="friend-row__menu">
+                <ActionMenu
+                  label={`${t('nav.actions')}: ${conversation.name}`}
+                  icon={<MoreHorizontal20Regular />}
+                  items={[
+                    {
+                      label: t('nav.update'),
+                      onSelect: () => onUpdate(conversation),
+                    },
+                    {
+                      label: t('nav.customize'),
+                      onSelect: () => onCustomize(conversation),
+                    },
+                    {
+                      label: t('nav.delete'),
+                      onSelect: () => onDelete(conversation),
+                      danger: true,
+                      separated: true,
+                      disabled: activity?.conversationId === conversation.id,
+                    },
+                  ]}
+                />
               </span>
-            </button>
+            </div>
           ))}
           {visible.length === 0 && (
             <p className="nav-empty">
               {conversations.length === 0
-                ? 'Переписок пока нет'
-                : 'Ничего не найдено'}
+                ? t('nav.emptyChats')
+                : t('nav.nothingFound')}
             </p>
           )}
         </nav>
 
         <div className="sidebar-footer">
-          <AddDataMenu onChoose={onImport} upwards />
           <button className="sidebar-nav-item" onClick={onSettings}>
             <Settings20Regular aria-hidden="true" />
-            Настройки
+            {t('nav.settings')}
           </button>
         </div>
       </aside>

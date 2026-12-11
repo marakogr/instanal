@@ -1,5 +1,6 @@
 import { useState } from 'react';
 import { Modal } from '../../components/Modal';
+import { useI18n } from '../../i18n';
 
 interface DeleteConversationDialogProps {
   name: string;
@@ -14,6 +15,7 @@ export function DeleteConversationDialog({
   open,
   onOpenChange,
 }: DeleteConversationDialogProps) {
+  const { t } = useI18n();
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState(false);
 
@@ -31,44 +33,39 @@ export function DeleteConversationDialog({
   }
 
   return (
-    <>
-      <Modal
-        open={open}
-        title="Удалить чат?"
-        className="history-wizard"
-        canClose={!busy}
-        onClose={() => onOpenChange(false)}
-        actions={
-          <>
-            <button
-              className="ui-button"
-              disabled={busy}
-              onClick={() => onOpenChange(false)}
-            >
-              Отмена
-            </button>
-            <button
-              className="ui-button ui-button--danger"
-              disabled={busy}
-              onClick={() => void remove()}
-            >
-              Удалить
-            </button>
-          </>
-        }
-      >
-        <p className="dialog-text">Удалить чат с {name} из приложения?</p>
-        <p className="history-note">
-          Переписка и статистика удалятся только с этого компьютера. Сам чат в
-          Instagram и исходный файл останутся без изменений.
+    <Modal
+      open={open}
+      title={t('delete.title')}
+      className="history-wizard"
+      canClose={!busy}
+      onClose={() => onOpenChange(false)}
+      actions={
+        <>
+          <button
+            className="ui-button"
+            disabled={busy}
+            onClick={() => onOpenChange(false)}
+          >
+            {t('common.cancel')}
+          </button>
+          <button
+            className="ui-button ui-button--danger"
+            disabled={busy}
+            onClick={() => void remove()}
+          >
+            {t('common.delete')}
+          </button>
+        </>
+      }
+    >
+      <p className="dialog-text">{t('delete.question', { name })}</p>
+      <p className="history-note">{t('delete.note')}</p>
+      {error && (
+        <p className="form-error" role="alert">
+          Не удалось удалить чат.
         </p>
-        {error && (
-          <p className="form-error" role="alert">
-            Не удалось удалить чат.
-          </p>
-        )}
-        {busy && <p role="status">Удаляем…</p>}
-      </Modal>
-    </>
+      )}
+      {busy && <p role="status">Удаляем…</p>}
+    </Modal>
   );
 }

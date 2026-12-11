@@ -1,15 +1,11 @@
 import { useEffect, useState } from 'react';
 import { Spinner, Tab, TabList } from '@fluentui/react-components';
-import { MoreHorizontal20Regular } from '@fluentui/react-icons';
-import { ActionMenu } from '../../components/ActionMenu';
-import { ChatAvatar } from '../import/ChatAvatar';
 import { PeriodFilter, GranularitySelect } from '../../components/PeriodFilter';
-import { CustomizeDashboard } from '../dashboard/CustomizeDashboard';
 import { DashboardGrid } from '../dashboard/DashboardGrid';
 import type { WidgetId } from '../dashboard/catalog';
 import { ChatView } from '../messages/ChatView';
-import { DeleteConversationDialog } from './DeleteConversationDialog';
 import { ImportHistory } from '../import/ImportHistory';
+import { AiAnalysisDialog } from '../ai/AiAnalysisDialog';
 import {
   native,
   type ConversationSummary,
@@ -19,18 +15,16 @@ import {
 } from '../../data/native';
 import { systemTimeZone } from '../../app/timezones';
 import { demoDashboard, demoMessagePage } from './demo';
+import { useI18n } from '../../i18n';
 
 interface FriendViewProps {
   conversation: ConversationSummary;
   widgets: readonly WidgetId[];
-  onWidgetsChange: (widgets: WidgetId[]) => void;
   isDemo: boolean;
-  onDelete?: () => Promise<void>;
-  onUpdate?: () => void;
   timezone?: string;
   granularity: Granularity;
   onGranularityChange: (granularity: Granularity) => void;
-  deletionBlocked?: boolean;
+  aiReady?: boolean;
 }
 
 function coverageLabel(
@@ -51,23 +45,20 @@ function coverageLabel(
 export function FriendView({
   conversation,
   widgets,
-  onWidgetsChange,
   isDemo,
-  onDelete,
-  onUpdate,
   timezone = systemTimeZone,
   granularity,
   onGranularityChange,
-  deletionBlocked = false,
+  aiReady = false,
 }: FriendViewProps) {
   const [tab, setTab] = useState<'overview' | 'messages' | 'imports'>(
     'overview',
   );
   const [period, setPeriod] = useState<Period>('all');
-  const [customizeOpen, setCustomizeOpen] = useState(false);
-  const [deleteOpen, setDeleteOpen] = useState(false);
   const [data, setData] = useState<DashboardData | null>(null);
   const [error, setError] = useState<string | null>(null);
+  const [aiOpen, setAiOpen] = useState(false);
+  const { t } = useI18n();
 
   useEffect(() => {
     let cancelled = false;
@@ -105,46 +96,7 @@ export function FriendView({
 
   return (
     <article className="conversation">
-      <header className="conversation-header">
-        <ChatAvatar
-          name={conversation.name}
-          group={conversation.is_group === true}
-        />
-        <div className="conversation-title">
-          <h1>{conversation.name}</h1>
-          {conversation.username &&
-            conversation.username.toLocaleLowerCase() !==
-              conversation.name.toLocaleLowerCase() && (
-              <span>{conversation.username}</span>
-            )}
-        </div>
-        <div className="conversation-actions">
-          <ActionMenu
-            label="Действия чата"
-            icon={<MoreHorizontal20Regular />}
-            items={[
-              ...(onUpdate
-                ? [{ label: 'Обновить историю', onSelect: onUpdate }]
-                : []),
-              {
-                label: 'Настроить карточку',
-                onSelect: () => setCustomizeOpen(true),
-              },
-              ...(onDelete
-                ? [
-                    {
-                      label: 'Удалить чат',
-                      onSelect: () => setDeleteOpen(true),
-                      danger: true,
-                      separated: true,
-                      disabled: deletionBlocked,
-                    },
-                  ]
-                : []),
-            ]}
-          />
-        </div>
-      </header>
+      <h1 className="sr-only">{conversation.name}</h1>
 
       <div className="conversation-toolbar">
         <TabList
@@ -159,12 +111,17 @@ export function FriendView({
             )
           }
         >
-          <Tab value="overview">Обзор</Tab>
-          <Tab value="messages">Сообщения</Tab>
-          <Tab value="imports">История загрузок</Tab>
+          <Tab value="overview">{t('tabs.overview')}</Tab>
+          <Tab value="messages">{t('tabs.messages')}</Tab>
+          <Tab value="imports">{t('tabs.imports')}</Tab>
         </TabList>
         {tab === 'overview' && (
           <div className="toolbar-filters">
+            {aiReady && (
+              <button className="ui-button" onClick={() => setAiOpen(true)}>
+                {t('ai.analyze')}
+              </button>
+            )}
             <PeriodFilter
               value={period}
               onChange={setPeriod}
@@ -230,20 +187,19 @@ export function FriendView({
           </footer>
         </>
       )}
-      <CustomizeDashboard
-        widgets={widgets}
-        onChange={onWidgetsChange}
-        open={customizeOpen}
-        onClose={() => setCustomizeOpen(false)}
+      <AiAnalysisDialog
+        open={aiOpen}
+        title={t('ai.titleChat')}
+        onClose={() => setAiOpen(false)}
+        run={() =>
+          native.analyzeConversation(
+            conversation.id,
+            period,
+            timezone,
+            granularity,
+          )
+        }
       />
-      {onDelete && (
-        <DeleteConversationDialog
-          name={conversation.name}
-          onDelete={onDelete}
-          open={deleteOpen}
-          onOpenChange={setDeleteOpen}
-        />
-      )}
     </article>
   );
 }

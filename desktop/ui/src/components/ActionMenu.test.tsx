@@ -8,11 +8,16 @@ import {
 import { afterEach, expect, it, vi } from 'vitest';
 import { AddDataMenu } from './AddDataMenu';
 import { ActionMenu } from './ActionMenu';
+import { I18nProvider } from '../i18n';
 
 afterEach(cleanup);
 it('Add data has no icon or HAR label and exposes two explicit sources', () => {
   const choose = vi.fn();
-  render(<AddDataMenu onChoose={choose} />);
+  render(
+    <I18nProvider>
+      <AddDataMenu onChoose={choose} />
+    </I18nProvider>,
+  );
   const button = screen.getByRole('button', { name: 'Добавить данные' });
   expect(button.querySelector('svg')).toBeNull();
   expect(button.textContent).not.toContain('HAR');

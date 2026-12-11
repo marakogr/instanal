@@ -215,13 +215,17 @@ fn metrics_use_only_reels_from_the_requested_period_and_conversation() {
     store
         .import(&archive, &["t1".to_owned(), "t2".to_owned()])
         .unwrap();
-    let all = store.dashboard("t1", Period::All, "UTC", Granularity::Month).unwrap();
+    let all = store
+        .dashboard("t1", Period::All, "UTC", Granularity::Month)
+        .unwrap();
     assert_eq!(all.totals.total, 3);
     assert_eq!(all.totals.sent, 1);
     assert_eq!(all.totals.received, 2);
     assert_eq!(all.records, 4);
     assert_eq!(all.text_messages, 1);
-    let last3 = store.dashboard("t1", Period::Last3, "UTC", Granularity::Month).unwrap();
+    let last3 = store
+        .dashboard("t1", Period::Last3, "UTC", Granularity::Month)
+        .unwrap();
     assert_eq!(last3.totals.total, 2);
     assert_eq!(last3.activity.len(), 2);
     assert_eq!(last3.activity[0].bucket, "2026-10");
@@ -298,7 +302,9 @@ fn totals_include_reactions_from_each_side() {
     let archive = parse(vec![thread("t1", "Друг", false, vec![with_reactions])]);
     let mut store = Store::in_memory().unwrap();
     store.import(&archive, &["t1".to_owned()]).unwrap();
-    let dashboard = store.dashboard("t1", Period::All, "UTC", Granularity::Month).unwrap();
+    let dashboard = store
+        .dashboard("t1", Period::All, "UTC", Granularity::Month)
+        .unwrap();
     assert_eq!(dashboard.totals.reactions_by_me, 1);
     assert_eq!(dashboard.totals.reactions_by_friend, 1);
     assert_eq!(dashboard.totals.reaction_rate, Some(1.0));
@@ -351,9 +357,13 @@ fn month_buckets_follow_the_selected_timezone() {
     )]);
     let mut store = Store::in_memory().unwrap();
     store.import(&archive, &["t1".to_owned()]).unwrap();
-    let utc = store.dashboard("t1", Period::All, "UTC", Granularity::Month).unwrap();
+    let utc = store
+        .dashboard("t1", Period::All, "UTC", Granularity::Month)
+        .unwrap();
     assert_eq!(utc.activity[0].bucket, "2026-09");
-    let moscow = store.dashboard("t1", Period::All, "Europe/Moscow", Granularity::Month).unwrap();
+    let moscow = store
+        .dashboard("t1", Period::All, "Europe/Moscow", Granularity::Month)
+        .unwrap();
     assert_eq!(moscow.activity[0].bucket, "2026-10");
     assert!(matches!(
         store.dashboard("t1", Period::All, "Not/AZone", Granularity::Month),
@@ -418,7 +428,12 @@ fn comparison_keeps_each_conversation_independent() {
         .import(&archive, &["t1".to_owned(), "t2".to_owned()])
         .unwrap();
     let entries = store
-        .comparison(&["t1".to_owned(), "t2".to_owned()], Period::All, "UTC", Granularity::Month)
+        .comparison(
+            &["t1".to_owned(), "t2".to_owned()],
+            Period::All,
+            "UTC",
+            Granularity::Month,
+        )
         .unwrap();
     assert_eq!(entries.len(), 2);
     assert_eq!(entries[0].name, "Первый");
@@ -426,7 +441,12 @@ fn comparison_keeps_each_conversation_independent() {
     assert_eq!(entries[1].name, "Второй");
     assert_eq!(entries[1].dashboard.totals.total, 1);
     assert!(matches!(
-        store.comparison(&["missing".to_owned()], Period::All, "UTC", Granularity::Month),
+        store.comparison(
+            &["missing".to_owned()],
+            Period::All,
+            "UTC",
+            Granularity::Month
+        ),
         Err(StoreError::InvalidSelection)
     ));
 }
@@ -450,7 +470,10 @@ fn repeated_import_is_idempotent_and_does_not_delete_metadata() {
     let second = store.import(&archive, &["t1".to_owned()]).unwrap();
     assert_eq!(second.unchanged, 1);
     assert_eq!(
-        store.dashboard("t1", Period::All, "UTC", Granularity::Month).unwrap().records,
+        store
+            .dashboard("t1", Period::All, "UTC", Granularity::Month)
+            .unwrap()
+            .records,
         1
     );
 }

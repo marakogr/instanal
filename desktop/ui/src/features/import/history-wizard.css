@@ -38,7 +38,10 @@
   font: inherit;
 }
 .history-wizard .history-primary,
-.history-wizard .history-secondary { font-size: 14px; font-weight: 600; }
+.history-wizard .history-secondary {
+  font-size: 14px;
+  font-weight: 600;
+}
 .history-picker {
   display: flex;
   flex-direction: column;

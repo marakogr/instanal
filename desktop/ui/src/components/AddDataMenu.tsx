@@ -1,22 +1,32 @@
+import { Add20Regular } from '@fluentui/react-icons';
 import { ActionMenu } from './ActionMenu';
+import { useI18n } from '../i18n';
 
 export type ImportSource = 'instagram' | 'file';
+
 export function AddDataMenu({
   onChoose,
+  compact = false,
   upwards = false,
 }: {
   onChoose: (source: ImportSource) => void;
+  compact?: boolean;
   upwards?: boolean;
 }) {
+  const { t } = useI18n();
   return (
     <ActionMenu
-      label="Добавить данные"
-      text="Добавить данные"
+      label={t('nav.addData')}
+      text={compact ? undefined : t('nav.addData')}
+      icon={compact ? <Add20Regular /> : undefined}
       primary
       upwards={upwards}
       items={[
-        { label: 'Из Instagram', onSelect: () => onChoose('instagram') },
-        { label: 'Из файла', onSelect: () => onChoose('file') },
+        {
+          label: t('nav.fromInstagram'),
+          onSelect: () => onChoose('instagram'),
+        },
+        { label: t('nav.fromFile'), onSelect: () => onChoose('file') },
       ]}
     />
   );

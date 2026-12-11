@@ -7,18 +7,21 @@ import {
 } from '@testing-library/react';
 import { afterEach, expect, it, vi } from 'vitest';
 import { DeleteConversationDialog } from './DeleteConversationDialog';
+import { I18nProvider } from '../../i18n';
 
 afterEach(cleanup);
 it('does not delete until explicitly confirmed and offers a safe cancel', async () => {
   const remove = vi.fn().mockResolvedValue(undefined);
   const change = vi.fn();
   render(
-    <DeleteConversationDialog
-      open
-      name="Арина Демо"
-      onDelete={remove}
-      onOpenChange={change}
-    />,
+    <I18nProvider>
+      <DeleteConversationDialog
+        open
+        name="Арина Демо"
+        onDelete={remove}
+        onOpenChange={change}
+      />
+    </I18nProvider>,
   );
   expect(
     screen.getByText('Удалить чат с Арина Демо из приложения?'),

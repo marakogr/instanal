@@ -14,13 +14,18 @@ pub enum Period {
     Last3,
     Month,
     Year,
-    Custom { from: NaiveDate, through: NaiveDate },
+    Custom {
+        from: NaiveDate,
+        through: NaiveDate,
+    },
 }
 
 impl Period {
     pub fn valid(self) -> bool {
         match self {
-            Self::Custom { from, through } => from <= through && from.year() >= 1970 && through.year() <= 2100,
+            Self::Custom { from, through } => {
+                from <= through && from.year() >= 1970 && through.year() <= 2100
+            }
             _ => true,
         }
     }
@@ -133,7 +138,10 @@ pub fn calculate(
     let (cutoff, through) = match period {
         Period::All => (None, None),
         Period::Last3 => (last_month.checked_sub_months(Months::new(2)), None),
-        Period::Month => (NaiveDate::from_ymd_opt(today.year(), today.month(), 1), Some(today)),
+        Period::Month => (
+            NaiveDate::from_ymd_opt(today.year(), today.month(), 1),
+            Some(today),
+        ),
         Period::Year => (NaiveDate::from_ymd_opt(today.year(), 1, 1), Some(today)),
         Period::Custom { from, through } => (Some(from), Some(through)),
     };
@@ -196,7 +204,9 @@ pub fn calculate(
     // stops at the selected period end, never past the newest known message.
     if let Some(first) = earliest {
         let mut cursor = granularity.start(first);
-        let end_day = through.map_or(last_local.date_naive(), |end| end.min(last_local.date_naive()));
+        let end_day = through.map_or(last_local.date_naive(), |end| {
+            end.min(last_local.date_naive())
+        });
         let end = granularity.start(end_day);
         while cursor <= end {
             let key = granularity.key(cursor);
@@ -227,7 +237,12 @@ fn sorted_types(counts: BTreeMap<String, usize>) -> Vec<ReactionType> {
         .into_iter()
         .map(|(emoji, count)| ReactionType { emoji, count })
         .collect();
-    types.sort_by(|left, right| right.count.cmp(&left.count).then(left.emoji.cmp(&right.emoji)));
+    types.sort_by(|left, right| {
+        right
+            .count
+            .cmp(&left.count)
+            .then(left.emoji.cmp(&right.emoji))
+    });
     types
 }
 
@@ -237,37 +252,98 @@ mod period_tests {
     use crate::archive::MessageKind;
 
     fn message(timestamp: &str, sender: &str) -> Message {
-        Message { id: timestamp.into(), sender_id: sender.into(), sender_name: None,
-            timestamp_ms: DateTime::parse_from_rfc3339(timestamp).unwrap().timestamp_millis(),
-            text: None, kind: MessageKind::Reel, shared_url: None, reactions: vec![] }
+        Message {
+            id: timestamp.into(),
+            sender_id: sender.into(),
+            sender_name: None,
+            timestamp_ms: DateTime::parse_from_rfc3339(timestamp)
+                .unwrap()
+                .timestamp_millis(),
+            text: None,
+            kind: MessageKind::Reel,
+            shared_url: None,
+            reactions: vec![],
+        }
     }
 
-    fn reacted(timestamp: &str, sender: &str, kind: MessageKind, reactions: &[(&str, &str)]) -> Message {
+    fn reacted(
+        timestamp: &str,
+        sender: &str,
+        kind: MessageKind,
+        reactions: &[(&str, &str)],
+    ) -> Message {
         let mut message = message(timestamp, sender);
         message.kind = kind;
-        message.reactions = reactions.iter().map(|(sender, emoji)| crate::archive::Reaction {
-            sender_id: (*sender).into(), emoji: (*emoji).into(), timestamp_ms: None,
-        }).collect();
+        message.reactions = reactions
+            .iter()
+            .map(|(sender, emoji)| crate::archive::Reaction {
+                sender_id: (*sender).into(),
+                emoji: (*emoji).into(),
+                timestamp_ms: None,
+            })
+            .collect();
         message
     }
 
     #[test]
     fn reaction_types_are_split_by_sender_and_only_count_reels() {
         let messages = vec![
-            reacted("2026-05-01T12:00:00Z", "friend", MessageKind::Reel, &[("me", "❤"), ("me", "🔥"), ("friend", "😂")]),
-            reacted("2026-05-02T12:00:00Z", "me", MessageKind::Reel, &[("friend", "❤"), ("friend", "❤"), ("me", "😮")]),
-            reacted("2026-05-03T12:00:00Z", "friend", MessageKind::Text, &[("me", "😢")]),
+            reacted(
+                "2026-05-01T12:00:00Z",
+                "friend",
+                MessageKind::Reel,
+                &[("me", "❤"), ("me", "🔥"), ("friend", "😂")],
+            ),
+            reacted(
+                "2026-05-02T12:00:00Z",
+                "me",
+                MessageKind::Reel,
+                &[("friend", "❤"), ("friend", "❤"), ("me", "😮")],
+            ),
+            reacted(
+                "2026-05-03T12:00:00Z",
+                "friend",
+                MessageKind::Text,
+                &[("me", "😢")],
+            ),
         ];
-        let data = calculate(&messages, "me", Period::All, chrono_tz::UTC, Granularity::Week);
-        assert_eq!(data.reactions_by_me_types, vec![
-            ReactionType { emoji: "❤".into(), count: 1 },
-            ReactionType { emoji: "🔥".into(), count: 1 },
-            ReactionType { emoji: "😮".into(), count: 1 },
-        ]);
-        assert_eq!(data.reactions_by_friend_types, vec![
-            ReactionType { emoji: "❤".into(), count: 2 },
-            ReactionType { emoji: "😂".into(), count: 1 },
-        ]);
+        let data = calculate(
+            &messages,
+            "me",
+            Period::All,
+            chrono_tz::UTC,
+            Granularity::Week,
+        );
+        assert_eq!(
+            data.reactions_by_me_types,
+            vec![
+                ReactionType {
+                    emoji: "❤".into(),
+                    count: 1
+                },
+                ReactionType {
+                    emoji: "🔥".into(),
+                    count: 1
+                },
+                ReactionType {
+                    emoji: "😮".into(),
+                    count: 1
+                },
+            ]
+        );
+        assert_eq!(
+            data.reactions_by_friend_types,
+            vec![
+                ReactionType {
+                    emoji: "❤".into(),
+                    count: 2
+                },
+                ReactionType {
+                    emoji: "😂".into(),
+                    count: 1
+                },
+            ]
+        );
         assert_eq!(data.totals.reactions_by_me, 3);
         assert_eq!(data.totals.reactions_by_friend, 3);
     }
@@ -275,28 +351,71 @@ mod period_tests {
     #[test]
     fn reaction_type_distribution_respects_the_selected_period() {
         let messages = vec![
-            reacted("2026-01-10T12:00:00Z", "me", MessageKind::Reel, &[("friend", "❤")]),
-            reacted("2026-06-10T12:00:00Z", "me", MessageKind::Reel, &[("friend", "🔥")]),
+            reacted(
+                "2026-01-10T12:00:00Z",
+                "me",
+                MessageKind::Reel,
+                &[("friend", "❤")],
+            ),
+            reacted(
+                "2026-06-10T12:00:00Z",
+                "me",
+                MessageKind::Reel,
+                &[("friend", "🔥")],
+            ),
         ];
-        let period = Period::Custom { from: NaiveDate::from_ymd_opt(2026, 6, 1).unwrap(), through: NaiveDate::from_ymd_opt(2026, 6, 30).unwrap() };
+        let period = Period::Custom {
+            from: NaiveDate::from_ymd_opt(2026, 6, 1).unwrap(),
+            through: NaiveDate::from_ymd_opt(2026, 6, 30).unwrap(),
+        };
         let data = calculate(&messages, "me", period, chrono_tz::UTC, Granularity::Month);
-        assert_eq!(data.reactions_by_friend_types, vec![ReactionType { emoji: "🔥".into(), count: 1 }]);
+        assert_eq!(
+            data.reactions_by_friend_types,
+            vec![ReactionType {
+                emoji: "🔥".into(),
+                count: 1
+            }]
+        );
     }
 
     #[test]
     fn blank_emoji_is_not_counted_as_a_reaction_type() {
-        let messages = vec![reacted("2026-05-01T12:00:00Z", "me", MessageKind::Reel, &[("friend", "  ")])];
-        let data = calculate(&messages, "me", Period::All, chrono_tz::UTC, Granularity::Month);
+        let messages = vec![reacted(
+            "2026-05-01T12:00:00Z",
+            "me",
+            MessageKind::Reel,
+            &[("friend", "  ")],
+        )];
+        let data = calculate(
+            &messages,
+            "me",
+            Period::All,
+            chrono_tz::UTC,
+            Granularity::Month,
+        );
         assert!(data.reactions_by_friend_types.is_empty());
         assert_eq!(data.totals.reactions_by_friend, 0);
     }
 
     #[test]
     fn custom_period_is_inclusive_in_the_selected_timezone_across_dst() {
-        let messages = vec![message("2026-03-08T04:30:00Z", "friend"), message("2026-03-08T05:00:00Z", "me"),
-            message("2026-03-09T03:59:59Z", "me"), message("2026-03-09T04:00:00Z", "friend")];
-        let period = Period::Custom { from: NaiveDate::from_ymd_opt(2026, 3, 8).unwrap(), through: NaiveDate::from_ymd_opt(2026, 3, 8).unwrap() };
-        let data = calculate(&messages, "me", period, chrono_tz::America::New_York, Granularity::Day);
+        let messages = vec![
+            message("2026-03-08T04:30:00Z", "friend"),
+            message("2026-03-08T05:00:00Z", "me"),
+            message("2026-03-09T03:59:59Z", "me"),
+            message("2026-03-09T04:00:00Z", "friend"),
+        ];
+        let period = Period::Custom {
+            from: NaiveDate::from_ymd_opt(2026, 3, 8).unwrap(),
+            through: NaiveDate::from_ymd_opt(2026, 3, 8).unwrap(),
+        };
+        let data = calculate(
+            &messages,
+            "me",
+            period,
+            chrono_tz::America::New_York,
+            Granularity::Day,
+        );
         assert_eq!(data.records, 2);
         assert_eq!(data.totals.sent, 2);
         assert_eq!(data.totals.received, 0);
@@ -304,11 +423,24 @@ mod period_tests {
 
     #[test]
     fn calendar_gaps_stop_at_the_custom_period_end() {
-        let messages = vec![message("2026-01-01T12:00:00Z", "me"), message("2026-02-01T12:00:00Z", "me"), message("2026-05-01T12:00:00Z", "me")];
-        let period = Period::Custom { from: NaiveDate::from_ymd_opt(2026, 2, 1).unwrap(), through: NaiveDate::from_ymd_opt(2026, 3, 31).unwrap() };
+        let messages = vec![
+            message("2026-01-01T12:00:00Z", "me"),
+            message("2026-02-01T12:00:00Z", "me"),
+            message("2026-05-01T12:00:00Z", "me"),
+        ];
+        let period = Period::Custom {
+            from: NaiveDate::from_ymd_opt(2026, 2, 1).unwrap(),
+            through: NaiveDate::from_ymd_opt(2026, 3, 31).unwrap(),
+        };
         let data = calculate(&messages, "me", period, chrono_tz::UTC, Granularity::Month);
         assert_eq!(data.records, 1);
-        assert_eq!(data.activity.iter().map(|bucket| bucket.bucket.as_str()).collect::<Vec<_>>(), ["2026-02", "2026-03"]);
+        assert_eq!(
+            data.activity
+                .iter()
+                .map(|bucket| bucket.bucket.as_str())
+                .collect::<Vec<_>>(),
+            ["2026-02", "2026-03"]
+        );
         assert_eq!(data.activity[1].sent, 0);
     }
 
@@ -319,12 +451,47 @@ mod period_tests {
             message("2026-03-09T00:30:00Z", "friend"),
             message("2026-03-16T10:00:00Z", "me"),
         ];
-        let days = calculate(&messages, "me", Period::All, chrono_tz::UTC, Granularity::Day);
-        assert_eq!(days.activity.iter().map(|bucket| bucket.bucket.as_str()).collect::<Vec<_>>(), ["2026-03-08", "2026-03-09", "2026-03-10", "2026-03-11", "2026-03-12", "2026-03-13", "2026-03-14", "2026-03-15", "2026-03-16"]);
+        let days = calculate(
+            &messages,
+            "me",
+            Period::All,
+            chrono_tz::UTC,
+            Granularity::Day,
+        );
+        assert_eq!(
+            days.activity
+                .iter()
+                .map(|bucket| bucket.bucket.as_str())
+                .collect::<Vec<_>>(),
+            [
+                "2026-03-08",
+                "2026-03-09",
+                "2026-03-10",
+                "2026-03-11",
+                "2026-03-12",
+                "2026-03-13",
+                "2026-03-14",
+                "2026-03-15",
+                "2026-03-16"
+            ]
+        );
         assert_eq!(days.totals.total, 3);
 
-        let weeks = calculate(&messages, "me", Period::All, chrono_tz::UTC, Granularity::Week);
-        assert_eq!(weeks.activity.iter().map(|bucket| bucket.bucket.as_str()).collect::<Vec<_>>(), ["2026-03-02", "2026-03-09", "2026-03-16"]);
+        let weeks = calculate(
+            &messages,
+            "me",
+            Period::All,
+            chrono_tz::UTC,
+            Granularity::Week,
+        );
+        assert_eq!(
+            weeks
+                .activity
+                .iter()
+                .map(|bucket| bucket.bucket.as_str())
+                .collect::<Vec<_>>(),
+            ["2026-03-02", "2026-03-09", "2026-03-16"]
+        );
         assert_eq!(weeks.activity[0].sent, 1);
         assert_eq!(weeks.activity[1].received, 1);
         assert_eq!(weeks.activity[2].sent, 1);
@@ -332,16 +499,44 @@ mod period_tests {
 
     #[test]
     fn granularity_changes_the_time_grid_but_not_totals() {
-        let messages = vec![message("2026-01-01T12:00:00Z", "me"), message("2026-01-20T12:00:00Z", "friend"), message("2026-03-01T12:00:00Z", "me")];
-        let month = calculate(&messages, "me", Period::All, chrono_tz::UTC, Granularity::Month);
-        let week = calculate(&messages, "me", Period::All, chrono_tz::UTC, Granularity::Week);
-        let day = calculate(&messages, "me", Period::All, chrono_tz::UTC, Granularity::Day);
+        let messages = vec![
+            message("2026-01-01T12:00:00Z", "me"),
+            message("2026-01-20T12:00:00Z", "friend"),
+            message("2026-03-01T12:00:00Z", "me"),
+        ];
+        let month = calculate(
+            &messages,
+            "me",
+            Period::All,
+            chrono_tz::UTC,
+            Granularity::Month,
+        );
+        let week = calculate(
+            &messages,
+            "me",
+            Period::All,
+            chrono_tz::UTC,
+            Granularity::Week,
+        );
+        let day = calculate(
+            &messages,
+            "me",
+            Period::All,
+            chrono_tz::UTC,
+            Granularity::Day,
+        );
         assert_eq!(month.totals.total, week.totals.total);
         assert_eq!(week.totals.total, day.totals.total);
         assert_eq!(month.activity.len(), 3);
         assert!(week.activity.len() > month.activity.len());
         assert!(day.activity.len() > week.activity.len());
-        assert_eq!(week.activity.iter().map(|bucket| bucket.sent + bucket.received).sum::<usize>(), week.totals.total);
+        assert_eq!(
+            week.activity
+                .iter()
+                .map(|bucket| bucket.sent + bucket.received)
+                .sum::<usize>(),
+            week.totals.total
+        );
     }
 
     #[test]
@@ -350,17 +545,58 @@ mod period_tests {
         let current = format!("{today}T12:00:00Z");
         let future = format!("{}T12:00:00Z", today.succ_opt().unwrap());
         let old = format!("{}-01-01T12:00:00Z", today.year() - 1);
-        let messages = vec![message(&current, "me"), message(&future, "me"), message(&old, "me")];
-        assert_eq!(calculate(&messages, "me", Period::Month, chrono_tz::UTC, Granularity::Week).totals.total, 1);
-        assert_eq!(calculate(&messages, "me", Period::Year, chrono_tz::UTC, Granularity::Week).totals.total, 1);
+        let messages = vec![
+            message(&current, "me"),
+            message(&future, "me"),
+            message(&old, "me"),
+        ];
+        assert_eq!(
+            calculate(
+                &messages,
+                "me",
+                Period::Month,
+                chrono_tz::UTC,
+                Granularity::Week
+            )
+            .totals
+            .total,
+            1
+        );
+        assert_eq!(
+            calculate(
+                &messages,
+                "me",
+                Period::Year,
+                chrono_tz::UTC,
+                Granularity::Week
+            )
+            .totals
+            .total,
+            1
+        );
     }
 
     #[test]
     fn custom_contract_rejects_bad_dates_and_reversed_ranges() {
-        assert!(serde_json::from_str::<Period>(r#"{"custom":{"from":"2026-02-30","through":"2026-03-01"}}"#).is_err());
-        let reversed: Period = serde_json::from_str(r#"{"custom":{"from":"2026-03-02","through":"2026-03-01"}}"#).unwrap();
+        assert!(
+            serde_json::from_str::<Period>(
+                r#"{"custom":{"from":"2026-02-30","through":"2026-03-01"}}"#
+            )
+            .is_err()
+        );
+        let reversed: Period =
+            serde_json::from_str(r#"{"custom":{"from":"2026-03-02","through":"2026-03-01"}}"#)
+                .unwrap();
         assert!(!reversed.valid());
         let store = crate::store::Store::in_memory().unwrap();
-        assert!(matches!(store.dashboard("missing", reversed, "UTC", crate::metrics::Granularity::Week), Err(crate::store::StoreError::InvalidPeriod)));
+        assert!(matches!(
+            store.dashboard(
+                "missing",
+                reversed,
+                "UTC",
+                crate::metrics::Granularity::Week
+            ),
+            Err(crate::store::StoreError::InvalidPeriod)
+        ));
     }
 }

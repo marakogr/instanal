@@ -1,11 +1,15 @@
 import { useState } from 'react';
 import type { Granularity, Period } from '../data/native';
 import { dayInZone } from '../app/timezones';
+import { useI18n } from '../i18n';
 
-const GRANULARITIES: { value: Granularity; label: string }[] = [
-  { value: 'day', label: 'День' },
-  { value: 'week', label: 'Неделя' },
-  { value: 'month', label: 'Месяц' },
+const GRANULARITIES: {
+  value: Granularity;
+  key: 'granularity.day' | 'granularity.week' | 'granularity.month';
+}[] = [
+  { value: 'day', key: 'granularity.day' },
+  { value: 'week', key: 'granularity.week' },
+  { value: 'month', key: 'granularity.month' },
 ];
 
 export function GranularitySelect({
@@ -15,10 +19,11 @@ export function GranularitySelect({
   value: Granularity;
   onChange: (granularity: Granularity) => void;
 }) {
+  const { t } = useI18n();
   return (
     <select
       className="granularity-select"
-      aria-label="Гранулярность"
+      aria-label={t('granularity.label')}
       value={value}
       onChange={(event) => {
         const next = event.target.value;
@@ -28,7 +33,7 @@ export function GranularitySelect({
     >
       {GRANULARITIES.map((item) => (
         <option key={item.value} value={item.value}>
-          {item.label}
+          {t(item.key)}
         </option>
       ))}
     </select>
@@ -52,6 +57,7 @@ export function PeriodFilter({
   onChange: (period: Period) => void;
   timezone: string;
 }) {
+  const { t } = useI18n();
   const customValue = typeof value === 'object' ? value.custom : null;
   const [editing, setEditing] = useState(false);
   const today = dayInZone(new Date(), timezone);
@@ -69,7 +75,7 @@ export function PeriodFilter({
   return (
     <div className="period-filter">
       <select
-        aria-label="Период"
+        aria-label={t('period.label')}
         value={custom ? 'custom' : typeof value === 'string' ? value : 'all'}
         onChange={(event) => {
           const next = event.target.value;
@@ -80,17 +86,17 @@ export function PeriodFilter({
           }
         }}
       >
-        <option value="month">Месяц</option>
-        <option value="year">Год</option>
-        <option value="all">Всё время</option>
-        <option value="custom">Свой период</option>
+        <option value="month">{t('period.month')}</option>
+        <option value="year">{t('period.year')}</option>
+        <option value="all">{t('period.all')}</option>
+        <option value="custom">{t('period.custom')}</option>
       </select>
       {custom && (
         <div className="period-filter__custom">
           <label>
-            С даты
+            {t('period.from')}
             <input
-              aria-label="Начало периода аналитики"
+              aria-label={t('period.from')}
               type="date"
               value={from}
               max={through}
@@ -98,9 +104,9 @@ export function PeriodFilter({
             />
           </label>
           <label>
-            По дату
+            {t('period.to')}
             <input
-              aria-label="Конец периода аналитики"
+              aria-label={t('period.to')}
               type="date"
               value={through}
               min={from}
@@ -115,7 +121,7 @@ export function PeriodFilter({
               if (valid) onChange({ custom: { from, through } });
             }}
           >
-            Применить
+            {t('period.apply')}
           </button>
         </div>
       )}

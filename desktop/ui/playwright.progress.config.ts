@@ -11,7 +11,11 @@ export default defineConfig({
   ],
   workers: 4,
   fullyParallel: true,
-  use: { baseURL: 'http://127.0.0.1:1421', headless: true },
+  use: {
+    baseURL: 'http://127.0.0.1:1421',
+    headless: true,
+    locale: 'ru-RU',
+  },
   webServer: {
     command:
       'npm run dev -- --config vite.progress.config.ts --port 1421 --bypass-lock',

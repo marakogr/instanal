@@ -19,6 +19,8 @@ import {
   type Period,
 } from '../../data/native';
 import { demoDashboard } from '../friends/demo';
+import { AiAnalysisDialog } from '../ai/AiAnalysisDialog';
+import { useI18n } from '../../i18n';
 
 interface ComparisonViewProps {
   conversations: readonly ConversationSummary[];
@@ -26,6 +28,7 @@ interface ComparisonViewProps {
   timezone?: string;
   granularity: Granularity;
   onGranularityChange: (granularity: Granularity) => void;
+  aiReady?: boolean;
 }
 
 function initialFriends(
@@ -56,6 +59,7 @@ export function ComparisonView({
   timezone = systemTimeZone,
   granularity,
   onGranularityChange,
+  aiReady = false,
 }: ComparisonViewProps) {
   const [selected, setSelected] = useState(() => initialFriends(conversations));
   const [widgets, setWidgets] =
@@ -64,6 +68,8 @@ export function ComparisonView({
   const [entries, setEntries] = useState<ComparisonEntry[]>([]);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [aiOpen, setAiOpen] = useState(false);
+  const { t } = useI18n();
 
   useEffect(() => {
     try {
@@ -149,6 +155,11 @@ export function ComparisonView({
           <span>Reels, реакции и активность рядом</span>
         </div>
         <div className="conversation-actions">
+          {aiReady && selected.length >= 2 && (
+            <button className="ui-button" onClick={() => setAiOpen(true)}>
+              {t('ai.analyze')}
+            </button>
+          )}
           <ComparisonCustomize widgets={widgets} onChange={setWidgets} />
         </div>
       </header>
@@ -197,6 +208,14 @@ export function ComparisonView({
           granularity={granularity}
         />
       )}
+      <AiAnalysisDialog
+        open={aiOpen}
+        title={t('ai.titleCompare')}
+        onClose={() => setAiOpen(false)}
+        run={() =>
+          native.analyzeComparison(selected, period, timezone, granularity)
+        }
+      />
     </article>
   );
 }

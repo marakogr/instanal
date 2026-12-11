@@ -1,6 +1,7 @@
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
 mod capture_progress;
+mod ai;
 
 use std::{fs::File, io::BufReader, path::{Path, PathBuf}, process::Command, sync::{Arc, Mutex}};
 
@@ -12,6 +13,7 @@ use capture_progress::{CaptureProgress, forward_progress};
 
 struct AppState {
     database: PathBuf,
+    data_dir: PathBuf,
     pending: Arc<Mutex<Option<Archive>>>,
     collect_stop: Arc<Mutex<Option<PathBuf>>>,
 }
@@ -78,7 +80,7 @@ mod capture_tests {
     fn pause_resume_and_stop_only_write_control_and_preserve_the_pending_archive() {
         let unique = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap().as_nanos();
         let path = std::env::temp_dir().join(format!("instanal-control-test-{}-{unique}.flag", std::process::id()));
-        let state = AppState { database: PathBuf::new(), pending: Arc::new(Mutex::new(Some(Archive::default()))), collect_stop: Arc::new(Mutex::new(Some(path.clone()))) };
+        let state = AppState { database: PathBuf::new(), data_dir: PathBuf::new(), pending: Arc::new(Mutex::new(Some(Archive::default()))), collect_stop: Arc::new(Mutex::new(Some(path.clone()))) };
         for command in [b"pause".as_slice(), b"resume".as_slice(), b"stop".as_slice()] {
             write_collect_control(&state, command).unwrap();
             assert_eq!(std::fs::read(&path).unwrap(), command);
@@ -378,6 +380,86 @@ async fn delete_conversation(id: String, state: State<'_, AppState>) -> Result<(
     .map_err(|_| "internal_error".to_owned())?
 }
 
+#[tauri::command]
+async fn ai_settings(state: State<'_, AppState>) -> Result<ai::AiSettingsView, String> {
+    let dir = state.data_dir.clone();
+    tauri::async_runtime::spawn_blocking(move || ai::view(&dir))
+        .await
+        .map_err(|_| "internal_error".to_owned())?
+}
+
+#[tauri::command]
+async fn save_ai_settings(
+    input: ai::AiSettingsInput,
+    state: State<'_, AppState>,
+) -> Result<ai::AiSettingsView, String> {
+    let dir = state.data_dir.clone();
+    tauri::async_runtime::spawn_blocking(move || ai::save(&dir, &input))
+        .await
+        .map_err(|_| "internal_error".to_owned())?
+}
+
+#[tauri::command]
+async fn clear_ai_settings(state: State<'_, AppState>) -> Result<(), String> {
+    let dir = state.data_dir.clone();
+    tauri::async_runtime::spawn_blocking(move || ai::clear(&dir))
+        .await
+        .map_err(|_| "internal_error".to_owned())?
+}
+
+#[tauri::command]
+async fn analyze_conversation(
+    id: String,
+    period: Period,
+    timezone: String,
+    granularity: Granularity,
+    state: State<'_, AppState>,
+) -> Result<ai::AiAnalysis, String> {
+    if !ai::valid_request(period, granularity) {
+        return Err("invalid_selection".to_owned());
+    }
+    let database = state.database.clone();
+    let dir = state.data_dir.clone();
+    tauri::async_runtime::spawn_blocking(move || {
+        let store = Store::open(&database).map_err(|error| error.to_string())?;
+        let data = store
+            .dashboard(&id, period, &timezone, granularity)
+            .map_err(|error| error.to_string())?;
+        ai::analyze_conversation(&dir, &data, &timezone)
+    })
+    .await
+    .map_err(|_| "internal_error".to_owned())?
+}
+
+#[tauri::command]
+async fn analyze_comparison(
+    ids: Vec<String>,
+    period: Period,
+    timezone: String,
+    granularity: Granularity,
+    state: State<'_, AppState>,
+) -> Result<ai::AiAnalysis, String> {
+    if !(2..=4).contains(&ids.len()) || !ai::valid_request(period, granularity) {
+        return Err("invalid_selection".to_owned());
+    }
+    let database = state.database.clone();
+    let dir = state.data_dir.clone();
+    tauri::async_runtime::spawn_blocking(move || {
+        let store = Store::open(&database).map_err(|error| error.to_string())?;
+        let mut dashboards = Vec::with_capacity(ids.len());
+        for id in &ids {
+            dashboards.push(
+                store
+                    .dashboard(id, period, &timezone, granularity)
+                    .map_err(|error| error.to_string())?,
+            );
+        }
+        ai::analyze_comparison(&dir, &dashboards, &timezone)
+    })
+    .await
+    .map_err(|_| "internal_error".to_owned())?
+}
+
 fn main() {
     tauri::Builder::default()
         .plugin(tauri_plugin_dialog::init())
@@ -389,6 +471,7 @@ fn main() {
             Store::open(&database)?;
             app.manage(AppState {
                 database,
+                data_dir: directory,
                 pending: Arc::new(Mutex::new(None)),
                 collect_stop: Arc::new(Mutex::new(None)),
             });
@@ -407,7 +490,12 @@ fn main() {
             compare_conversations,
             get_message_page,
             get_imports,
-            delete_conversation
+            delete_conversation,
+            ai_settings,
+            save_ai_settings,
+            clear_ai_settings,
+            analyze_conversation,
+            analyze_comparison
         ])
         .run(tauri::generate_context!())
         .expect("Instanal could not start");

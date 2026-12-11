@@ -2,6 +2,7 @@ import { createRoot } from 'react-dom/client';
 import { mockIPC } from '@tauri-apps/api/mocks';
 import type { Channel } from '@tauri-apps/api/core';
 import { App } from '../../src/app/App';
+import { I18nProvider } from '../../src/i18n';
 import {
   demoDashboard,
   demoMessagePage,
@@ -16,9 +17,10 @@ import type {
 import '../../src/fonts.css';
 import '../../src/styles.css';
 
-let conversations: ConversationSummary[] = new URLSearchParams(
-  location.search,
-).has('empty')
+const params = new URLSearchParams(location.search);
+const aiEnabled = params.has('ai');
+
+let conversations: ConversationSummary[] = params.has('empty')
   ? []
   : [
       {
@@ -72,11 +74,39 @@ mockIPC((command, args) => {
       );
     case 'get_imports':
       return [];
+    case 'ai_settings':
+      return aiEnabled
+        ? {
+            provider: 'open_code_go',
+            model: 'deepseek-v4.1-flash',
+            base_url: 'https://opencode.ai/zen/go/v1',
+            folder_id: null,
+            enabled: true,
+            configured: true,
+          }
+        : {
+            provider: 'open_ai',
+            model: 'gpt-4o-mini',
+            base_url: 'https://api.openai.com/v1',
+            folder_id: null,
+            enabled: false,
+            configured: false,
+          };
+    case 'save_ai_settings':
+    case 'clear_ai_settings':
+    case 'choose_har':
+    case 'discard_preview':
+      return null;
+    case 'analyze_conversation':
+    case 'analyze_comparison':
+      return {
+        provider: 'open_code_go',
+        model: 'deepseek-v4.1-flash',
+        text: 'Наблюдение: отправок больше, чем получено.\nГипотеза: интерес к контенту выше взаимного.',
+      };
     case 'delete_conversation':
       conversations = conversations.filter((item) => item.id !== args!.id);
       return;
-    case 'choose_har':
-      return null;
     case 'collect_history': {
       const selection = args!.selection as HistorySelection | null;
       if (!selection)
@@ -111,4 +141,9 @@ mockIPC((command, args) => {
 Object.assign(window, { dashboardFixture: { calls } });
 const root = document.getElementById('root');
 if (!root) throw new Error('Fixture root missing');
-createRoot(root).render(<App />);
+localStorage.setItem('instanal.locale', 'ru');
+createRoot(root).render(
+  <I18nProvider>
+    <App />
+  </I18nProvider>,
+);

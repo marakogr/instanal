@@ -27,13 +27,14 @@ test('sidebar order, icon-free Add data, source selection and empty-state action
       .evaluate((element) => getComputedStyle(element).color),
   ).toBe('rgb(168, 168, 168)');
   const add = sidebar.getByRole('button', { name: 'Добавить данные' });
-  await expect(add.locator('svg')).toHaveCount(0);
+  await expect(add.locator('svg')).toHaveCount(1);
+  await expect(add).not.toContainText('Добавить данные');
   await expect(add).not.toContainText('HAR');
   const order = await sidebar.evaluate((element) =>
     [
       '.brand',
       '.search',
-      '.sidebar-nav-item',
+      '.sidebar-primary-actions',
       '.friend-nav',
       '.sidebar-footer',
     ].map(
@@ -42,6 +43,26 @@ test('sidebar order, icon-free Add data, source selection and empty-state action
     ),
   );
   expect(order).toEqual([...order].sort((a, b) => a - b));
+  // Row actions stay hidden until the row is hovered or focused.
+  const row = sidebar.locator('.friend-row').first();
+  const rowMenu = row.getByRole('button', { name: /Действия:/ });
+  expect(
+    await rowMenu.evaluate(
+      (element) =>
+        getComputedStyle(element.closest('.friend-row__menu')!).opacity,
+    ),
+  ).toBe('0');
+  await row.hover();
+  await expect
+    .poll(
+      () =>
+        rowMenu.evaluate(
+          (element) =>
+            getComputedStyle(element.closest('.friend-row__menu')!).opacity,
+        ),
+      { timeout: 2000 },
+    )
+    .toBe('1');
   await add.click();
   await page.getByRole('menuitem', { name: 'Из файла', exact: true }).click();
   await expect.poll(() => commands(page, 'choose_har')).toHaveLength(1);
@@ -61,12 +82,15 @@ test('delete exists only inside the menu, Cancel is safe and confirmation delete
   await expect(
     page.getByRole('button', { name: 'Удалить разговор' }),
   ).toHaveCount(0);
-  await page.getByRole('button', { name: 'Действия чата' }).click();
+  const row = page.locator('.friend-row').first();
+  await row.hover();
+  await row.getByRole('button', { name: /Действия:/ }).click();
   await expect(
     page.getByRole('menuitem', { name: 'Обновить историю' }),
   ).toBeVisible();
   await page.keyboard.press('Escape');
-  await page.getByRole('button', { name: 'Действия чата' }).click();
+  await row.hover();
+  await row.getByRole('button', { name: /Действия:/ }).click();
   await expect(page.getByRole('separator')).toBeVisible();
   const remove = page.getByRole('menuitem', { name: 'Удалить чат' });
   expect(
@@ -79,7 +103,8 @@ test('delete exists only inside the menu, Cancel is safe and confirmation delete
   expect(await commands(page, 'delete_conversation')).toHaveLength(0);
   await page.getByRole('button', { name: 'Отмена', exact: true }).click();
   expect(await commands(page, 'delete_conversation')).toHaveLength(0);
-  await page.getByRole('button', { name: 'Действия чата' }).click();
+  await row.hover();
+  await row.getByRole('button', { name: /Действия:/ }).click();
   await page.getByRole('menuitem', { name: 'Удалить чат' }).click();
   await page.getByRole('button', { name: 'Удалить', exact: true }).click();
   await expect(
@@ -105,8 +130,8 @@ test('timezone is in settings, periods reach the backend and upload-history filt
     await page.evaluate(() => localStorage.getItem('instanal.timezone')),
   ).toBe('UTC');
   await page.getByLabel('Период', { exact: true }).selectOption('custom');
-  await page.getByLabel('Начало периода аналитики').fill('2026-09-01');
-  await page.getByLabel('Конец периода аналитики').fill('2026-11-30');
+  await page.getByLabel('С даты').fill('2026-09-01');
+  await page.getByLabel('По дату').fill('2026-11-30');
   await page.getByRole('button', { name: 'Применить' }).click();
   await expect
     .poll(async () => (await commands(page, 'get_dashboard')).at(-1)?.args)
@@ -140,14 +165,52 @@ test('timezone is in settings, periods reach the backend and upload-history filt
   await expect(page.getByLabel('Часовой пояс')).toHaveCount(0);
 });
 
-test('Update history preselects the current chat and shows a background avatar ring', async ({
+test('AI analysis is hidden until connected and shows aggregate-only result', async ({
   page,
 }) => {
   await page.goto('/e2e/fixtures/dashboard.html');
   await expect(
-    page.getByRole('button', { name: 'Обновить историю' }),
+    page.getByRole('button', { name: 'Проанализировать' }),
   ).toHaveCount(0);
-  await page.getByRole('button', { name: 'Действия чата' }).click();
+  await page.goto('/e2e/fixtures/dashboard.html?ai');
+  await expect(
+    page.getByRole('button', { name: 'Проанализировать' }),
+  ).toBeVisible();
+  await page.getByRole('button', { name: 'Проанализировать' }).click();
+  await expect(
+    page.getByText(/Наблюдение: отправок больше, чем получено/),
+  ).toBeVisible();
+  await expect(page.locator('.ai-meta')).toContainText('deepseek-v4.1-flash');
+  await page
+    .locator('.modal-actions')
+    .getByRole('button', { name: 'Закрыть' })
+    .click();
+  await expect(page.getByRole('dialog')).toHaveCount(0);
+});
+
+test('settings expose AI provider form without returning a stored key', async ({
+  page,
+}) => {
+  await page.goto('/e2e/fixtures/dashboard.html');
+  await page.getByRole('button', { name: 'Настройки', exact: true }).click();
+  await expect(
+    page.getByRole('heading', { name: 'ИИ-ассистент' }),
+  ).toBeVisible();
+  await expect(page.getByLabel('Провайдер')).toHaveValue('open_ai');
+  await page.getByLabel('Провайдер').selectOption('yandex');
+  await expect(page.getByLabel('Идентификатор каталога')).toBeVisible();
+  const key = page.getByLabel('Ключ API');
+  expect(await key.getAttribute('type')).toBe('password');
+  expect(await key.inputValue()).toBe('');
+});
+
+test('Update history preselects the current chat and shows a background avatar ring', async ({
+  page,
+}) => {
+  await page.goto('/e2e/fixtures/dashboard.html');
+  const row = page.locator('.friend-row').first();
+  await row.hover();
+  await row.getByRole('button', { name: /Действия:/ }).click();
   await page.getByRole('menuitem', { name: 'Обновить историю' }).click();
   const chosen = page.getByRole('radio', { checked: true });
   await expect(chosen).toHaveCount(1);
@@ -159,7 +222,8 @@ test('Update history preselects the current chat and shows a background avatar r
     .locator('.friend-nav')
     .getByRole('progressbar', { name: 'Загрузка истории: Арина Демо' });
   await expect(ring).toHaveAttribute('aria-valuenow', '42');
-  await page.getByRole('button', { name: 'Действия чата' }).click();
+  await row.hover();
+  await row.getByRole('button', { name: /Действия:/ }).click();
   await expect(
     page.getByRole('menuitem', { name: 'Удалить чат' }),
   ).toBeDisabled();

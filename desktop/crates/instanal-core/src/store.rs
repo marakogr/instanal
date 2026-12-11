@@ -229,7 +229,9 @@ impl Store {
         timezone: &str,
         granularity: metrics::Granularity,
     ) -> Result<DashboardData> {
-        if !period.valid() { return Err(StoreError::InvalidPeriod); }
+        if !period.valid() {
+            return Err(StoreError::InvalidPeriod);
+        }
         let timezone = timezone
             .parse::<Tz>()
             .map_err(|_| StoreError::InvalidTimezone)?;
@@ -247,7 +249,13 @@ impl Store {
         let messages: Result<Vec<Message>> = rows
             .map(|row| decode(&row.map_err(|_| StoreError::Database)?))
             .collect();
-        Ok(metrics::calculate(&messages?, owner, period, timezone, granularity))
+        Ok(metrics::calculate(
+            &messages?,
+            owner,
+            period,
+            timezone,
+            granularity,
+        ))
     }
 
     pub fn comparison(
@@ -257,7 +265,9 @@ impl Store {
         timezone: &str,
         granularity: metrics::Granularity,
     ) -> Result<Vec<ComparisonEntry>> {
-        if !period.valid() { return Err(StoreError::InvalidPeriod); }
+        if !period.valid() {
+            return Err(StoreError::InvalidPeriod);
+        }
         if ids.len() > 8 {
             return Err(StoreError::InvalidSelection);
         }
