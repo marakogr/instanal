@@ -75,14 +75,6 @@ export interface ImportResult {
   conversations: number;
 }
 
-export interface ImportEvent {
-  id: number;
-  imported_at: number;
-  added: number;
-  updated: number;
-  unchanged: number;
-}
-
 export interface ActivityMonth {
   /** Day/week start (YYYY-MM-DD) or month (YYYY-MM). */
   bucket: string;
@@ -100,6 +92,27 @@ export interface ReactionType {
   count: number;
 }
 
+export interface PeakDay {
+  date: string;
+  total: number;
+  sent: number;
+  received: number;
+}
+
+export interface PeakMonth {
+  bucket: string;
+  total: number;
+  sent: number;
+  received: number;
+}
+
+export interface WeekdayActivity {
+  weekday: string;
+  sent: number;
+  received: number;
+  reactions: number;
+}
+
 export interface DashboardData {
   activity: ActivityMonth[];
   reactions_by_me_types: ReactionType[];
@@ -109,16 +122,29 @@ export interface DashboardData {
     sent: number;
     received: number;
     reaction_rate: number | null;
+    reaction_rate_incoming?: number | null;
     reactions_by_me: number;
     reactions_by_friend: number;
+    active_days?: number;
+    covered_days?: number;
+    avg_per_active_day?: number | null;
+    avg_per_day?: number | null;
   };
   records: number;
   text_messages: number;
+  text_messages_sent?: number;
+  text_messages_received?: number;
   system_messages: number;
   coverage: {
     first_ms: number | null;
     last_ms: number | null;
   };
+  peak_day?: PeakDay | null;
+  peak_month?: PeakMonth | null;
+  weekdays?: WeekdayActivity[];
+  hours?: number[];
+  months_without_owner_reactions?: string[];
+  months_without_friend_reactions?: string[];
 }
 
 export interface Message {
@@ -181,10 +207,14 @@ export interface AiAnalysis {
   text: string;
 }
 
+export type AnalysisMode = 'brief' | 'detailed';
+export type ExportFormat = 'docx' | 'pdf';
+
 export interface AnalysisSummary {
   id: number;
   kind: 'conversation' | 'comparison';
   conversation_id: string | null;
+  mode: AnalysisMode;
   created_at: number;
   provider: string;
   model: string;
@@ -198,6 +228,7 @@ export interface AnalysisRecord {
   kind: 'conversation' | 'comparison';
   conversation_id: string | null;
   targets: string[];
+  mode: AnalysisMode;
   period: string;
   timezone: string;
   granularity: string;
@@ -255,7 +286,6 @@ export const native = {
     invoke<MessagePage>('get_message_page', { id, page, pageSize }),
   deleteConversation: (id: string) =>
     invoke<void>('delete_conversation', { id }),
-  importHistory: (id: string) => invoke<ImportEvent[]>('get_imports', { id }),
   aiSettings: () => invoke<AiSettingsView>('ai_settings'),
   saveAiSettings: (input: AiSettingsInput) =>
     invoke<AiSettingsView>('save_ai_settings', { input }),
@@ -265,30 +295,43 @@ export const native = {
     period: Period,
     timezone: string,
     granularity: Granularity,
+    mode: AnalysisMode,
   ) =>
     invoke<AnalysisRecord>('analyze_conversation', {
       id,
       period,
       timezone,
       granularity,
+      mode,
     }),
   analyzeComparison: (
     ids: string[],
     period: Period,
     timezone: string,
     granularity: Granularity,
+    mode: AnalysisMode,
   ) =>
     invoke<AnalysisRecord>('analyze_comparison', {
       ids,
       period,
       timezone,
       granularity,
+      mode,
     }),
-  listAnalyses: (conversationId?: string | null, kind?: 'conversation' | 'comparison') =>
+  listAnalyses: (
+    conversationId?: string | null,
+    kind?: 'conversation' | 'comparison',
+  ) =>
     invoke<AnalysisSummary[]>('list_analyses', {
       conversationId: conversationId ?? null,
       kind: kind ?? null,
     }),
   getAnalysis: (id: number) => invoke<AnalysisRecord>('get_analysis', { id }),
+  exportAnalysis: (id: number, format: ExportFormat) =>
+    invoke<string | null>('export_analysis', { id, format }),
+  createBackup: () => invoke<string | null>('create_backup'),
+  restoreBackup: () => invoke<ImportResult | null>('restore_backup'),
+  saveReport: (name: string, html: string) =>
+    invoke<string | null>('save_report', { name, html }),
   deleteAnalysis: (id: number) => invoke<void>('delete_analysis', { id }),
 };

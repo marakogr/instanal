@@ -1,11 +1,14 @@
 import {
   defaultWidgets,
+  introducedWidgets,
   isWidgetId,
   sortWidgets,
   type WidgetId,
 } from './catalog';
 
 export const layoutStorageKey = 'instanal.layouts.v2';
+const LAYOUT_VERSION = 3;
+const LEGACY_VERSION = 2;
 export type FriendLayouts = Record<string, WidgetId[]>;
 
 export function readLayouts(serialized: string | null): FriendLayouts {
@@ -16,7 +19,8 @@ export function readLayouts(serialized: string | null): FriendLayouts {
       !parsed ||
       typeof parsed !== 'object' ||
       !('version' in parsed) ||
-      parsed.version !== 2 ||
+      (parsed.version !== LAYOUT_VERSION &&
+        parsed.version !== LEGACY_VERSION) ||
       !('friends' in parsed) ||
       !parsed.friends ||
       typeof parsed.friends !== 'object' ||
@@ -27,7 +31,12 @@ export function readLayouts(serialized: string | null): FriendLayouts {
     const layouts: FriendLayouts = {};
     for (const [friendId, widgets] of Object.entries(parsed.friends)) {
       if (!Array.isArray(widgets)) continue;
-      layouts[friendId] = sortWidgets([...new Set(widgets.filter(isWidgetId))]);
+      const known = widgets.filter(isWidgetId);
+      const migrated =
+        parsed.version === LEGACY_VERSION
+          ? [...known, ...introducedWidgets]
+          : known;
+      layouts[friendId] = sortWidgets([...new Set(migrated)]);
     }
     return layouts;
   } catch {
@@ -36,7 +45,7 @@ export function readLayouts(serialized: string | null): FriendLayouts {
 }
 
 export function serializeLayouts(layouts: FriendLayouts): string {
-  return JSON.stringify({ version: 2, friends: layouts });
+  return JSON.stringify({ version: LAYOUT_VERSION, friends: layouts });
 }
 
 export function widgetsForFriend(

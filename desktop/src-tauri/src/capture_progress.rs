@@ -47,7 +47,10 @@ pub struct CaptureProgress {
 impl CaptureProgress {
     fn valid(&self) -> bool {
         let valid_time = |value: i64| (0..=4_133_980_800_000).contains(&value);
-        let confirmed = matches!(self.reason, Some(StopReason::DateReached | StopReason::HistoryStart));
+        let confirmed = matches!(
+            self.reason,
+            Some(StopReason::DateReached | StopReason::HistoryStart)
+        );
         self.chat_index == 1
             && self.chat_total == 1
             && self.messages <= 10_000_000
@@ -69,12 +72,18 @@ pub fn forward_progress(
     const MAX_LINE: u64 = 4096;
     loop {
         let mut line = Vec::new();
-        let bytes = reader.by_ref().take(MAX_LINE + 1).read_until(b'\n', &mut line)?;
+        let bytes = reader
+            .by_ref()
+            .take(MAX_LINE + 1)
+            .read_until(b'\n', &mut line)?;
         if bytes == 0 {
             return Ok(());
         }
         if bytes as u64 > MAX_LINE {
-            return Err(io::Error::new(io::ErrorKind::InvalidData, "progress_line_too_large"));
+            return Err(io::Error::new(
+                io::ErrorKind::InvalidData,
+                "progress_line_too_large",
+            ));
         }
         if let Ok(event) = serde_json::from_slice::<CaptureProgress>(&line)
             && event.valid()
@@ -109,7 +118,11 @@ mod tests {
 
     #[test]
     fn refuses_unconfirmed_completion_or_unknown_reasons() {
-        for (phase, reason) in [("loading", json!(null)), ("partial", json!("cancelled")), ("complete", json!("private arbitrary text"))] {
+        for (phase, reason) in [
+            ("loading", json!(null)),
+            ("partial", json!("cancelled")),
+            ("complete", json!("private arbitrary text")),
+        ] {
             let mut input = event();
             input["percent"] = json!(100);
             input["phase"] = json!(phase);

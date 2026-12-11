@@ -28,7 +28,7 @@ import {
   type FriendLayouts,
 } from '../features/dashboard/layout';
 import type { WidgetId } from '../features/dashboard/catalog';
-import { theme } from './theme';
+import { ChartThemeContext, darkTheme } from './theme';
 import { useI18n } from '../i18n';
 import '../components/controls.css';
 
@@ -70,7 +70,8 @@ export function App() {
     null,
   );
   const [deleteFor, setDeleteFor] = useState<ConversationSummary | null>(null);
-  const [aiReady, setAiReady] = useState(false);
+  const [comparisonCustomizeRequest, setComparisonCustomizeRequest] =
+    useState(0);
   const nextRequest = useRef(0);
   const { t } = useI18n();
 
@@ -133,22 +134,6 @@ export function App() {
     void reload();
   }, [reload]);
 
-  useEffect(() => {
-    if (!isDesktop()) return;
-    let cancelled = false;
-    native
-      .aiSettings()
-      .then((settings) => {
-        if (!cancelled) setAiReady(settings.enabled && settings.configured);
-      })
-      .catch(() => {
-        if (!cancelled) setAiReady(false);
-      });
-    return () => {
-      cancelled = true;
-    };
-  }, []);
-
   function updateWidgetsFor(id: string, widgets: WidgetId[]) {
     const next = { ...layouts, [id]: widgets };
     setLayouts(next);
@@ -163,103 +148,107 @@ export function App() {
     conversations?.find((item) => item.id === selectedId) ?? null;
 
   return (
-    <FluentProvider theme={theme} className="app-provider">
-      <a className="skip-link" href="#main-content">
-        К содержимому
-      </a>
-      <AppShell
-        conversations={conversations ?? []}
-        selectedId={selectedId}
-        onSelect={(id) => {
-          setView('friends');
-          setSelectedId(id);
-        }}
-        onImport={openImport}
-        onSettings={() => setSettingsOpen(true)}
-        onUpdate={(item) => openImport('instagram', item)}
-        onCustomize={setCustomizeFor}
-        onDelete={setDeleteFor}
-        activity={activity}
-        onCompare={() => setView('compare')}
-        compareActive={view === 'compare'}
-      >
-        {conversations === null ? (
-          <Spinner label="Открываем локальную библиотеку" />
-        ) : view === 'compare' ? (
-          <ComparisonView
-            conversations={conversations}
-            isDemo={!isDesktop()}
-            timezone={timezone}
-            granularity={granularity}
-            onGranularityChange={changeGranularity}
-            aiReady={aiReady}
-          />
-        ) : conversation ? (
-          <FriendView
-            key={conversation.id}
-            conversation={conversation}
-            widgets={widgetsForFriend(layouts, conversation.id)}
-            isDemo={!isDesktop()}
-            timezone={timezone}
-            granularity={granularity}
-            onGranularityChange={changeGranularity}
-            aiReady={aiReady}
-          />
-        ) : (
-          <section className="empty-state">
-            <h1>{t('empty.title')}</h1>
-            <p>
-              {loadError
-                ? 'Не удалось открыть локальную библиотеку.'
-                : t('empty.text')}
-            </p>
-            <AddDataMenu onChoose={openImport} />
-          </section>
-        )}
-      </AppShell>
-      <ImportDialog
-        open={importOpen}
-        onOpenChange={setImportOpen}
-        onImported={reload}
-        request={importRequest}
-        onActivity={setActivity}
-        onViewStatistics={async (id) => {
-          await reload();
-          setView('friends');
-          setSelectedId(id);
-        }}
-      />
-      {customizeFor && (
-        <CustomizeDashboard
-          open
-          widgets={widgetsForFriend(layouts, customizeFor.id)}
-          onChange={(widgets) => updateWidgetsFor(customizeFor.id, widgets)}
-          onClose={() => setCustomizeFor(null)}
-        />
-      )}
-      {deleteFor && (
-        <DeleteConversationDialog
-          open
-          name={deleteFor.name}
-          onOpenChange={(next) => {
-            if (!next) setDeleteFor(null);
+    <FluentProvider theme={darkTheme} className="app-provider">
+      <ChartThemeContext.Provider value={darkTheme}>
+        <a className="skip-link" href="#main-content">
+          К содержимому
+        </a>
+        <AppShell
+          conversations={conversations ?? []}
+          selectedId={selectedId}
+          onSelect={(id) => {
+            setView('friends');
+            setSelectedId(id);
           }}
-          onDelete={async () => {
-            if (isDesktop()) await native.deleteConversation(deleteFor.id);
-            setDeleteFor(null);
+          onImport={openImport}
+          onSettings={() => setSettingsOpen(true)}
+          onUpdate={(item) => openImport('instagram', item)}
+          onCustomize={setCustomizeFor}
+          onDelete={setDeleteFor}
+          activity={activity}
+          onCompare={() => setView('compare')}
+          compareActive={view === 'compare'}
+          onComparisonCustomize={() => {
+            setView('compare');
+            setComparisonCustomizeRequest((value) => value + 1);
+          }}
+        >
+          {conversations === null ? (
+            <Spinner label="Открываем локальную библиотеку" />
+          ) : view === 'compare' ? (
+            <ComparisonView
+              conversations={conversations}
+              isDemo={!isDesktop()}
+              timezone={timezone}
+              granularity={granularity}
+              onGranularityChange={changeGranularity}
+              customizeRequest={comparisonCustomizeRequest}
+              onCustomizeConsumed={() => setComparisonCustomizeRequest(0)}
+            />
+          ) : conversation ? (
+            <FriendView
+              key={conversation.id}
+              conversation={conversation}
+              widgets={widgetsForFriend(layouts, conversation.id)}
+              isDemo={!isDesktop()}
+              timezone={timezone}
+              granularity={granularity}
+              onGranularityChange={changeGranularity}
+            />
+          ) : (
+            <section className="empty-state">
+              <h1>{t('empty.title')}</h1>
+              <p>
+                {loadError
+                  ? 'Не удалось открыть локальную библиотеку.'
+                  : t('empty.text')}
+              </p>
+              <AddDataMenu onChoose={openImport} />
+            </section>
+          )}
+        </AppShell>
+        <ImportDialog
+          open={importOpen}
+          onOpenChange={setImportOpen}
+          onImported={reload}
+          request={importRequest}
+          onActivity={setActivity}
+          onViewStatistics={async (id) => {
             await reload();
+            setView('friends');
+            setSelectedId(id);
           }}
         />
-      )}
-      <SettingsDialog
-        open={settingsOpen}
-        onClose={() => setSettingsOpen(false)}
-        timezone={timezone}
-        onTimezoneChange={changeTimezone}
-        onAiChanged={(settings) =>
-          setAiReady(Boolean(settings?.enabled && settings.configured))
-        }
-      />
+        {customizeFor && (
+          <CustomizeDashboard
+            open
+            widgets={widgetsForFriend(layouts, customizeFor.id)}
+            onChange={(widgets) => updateWidgetsFor(customizeFor.id, widgets)}
+            onClose={() => setCustomizeFor(null)}
+          />
+        )}
+        {deleteFor && (
+          <DeleteConversationDialog
+            open
+            name={deleteFor.name}
+            onOpenChange={(next) => {
+              if (!next) setDeleteFor(null);
+            }}
+            onDelete={async () => {
+              if (isDesktop()) await native.deleteConversation(deleteFor.id);
+              setDeleteFor(null);
+              await reload();
+            }}
+          />
+        )}
+        <SettingsDialog
+          open={settingsOpen}
+          onClose={() => setSettingsOpen(false)}
+          timezone={timezone}
+          onTimezoneChange={changeTimezone}
+          onDataChanged={reload}
+        />
+      </ChartThemeContext.Provider>
     </FluentProvider>
   );
 }

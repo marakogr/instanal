@@ -79,6 +79,8 @@ function errorText(reason: unknown): string {
       return 'Не удалось прочитать файл. Нужен HAR с содержимым ответов.';
     case 'no_message_events':
       return 'В файле не найдено сообщений.';
+    case 'backup_write_failed':
+      return 'Не удалось сохранить резервную копию. Проверьте папку и права.';
     default:
       return 'Не удалось выполнить действие. Ранее сохранённые сообщения не затронуты; попробуйте ещё раз.';
   }
@@ -103,6 +105,8 @@ export function ImportDialog({
   const [busy, setBusy] = useState(false);
   const [stopping, setStopping] = useState(false);
   const [saved, setSaved] = useState<SavedResult | null>(null);
+  const [backupBusy, setBackupBusy] = useState(false);
+  const [backupNotice, setBackupNotice] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
   const decision = useRef<'save' | 'discard' | null>(null);
   const pauseRequested = useRef(false);
@@ -156,6 +160,7 @@ export function ImportDialog({
     setSelection(null);
     setProgress(null);
     setSaved(null);
+    setBackupNotice(null);
     setError(null);
   }
 
@@ -383,6 +388,24 @@ export function ImportDialog({
     }
   }
 
+  async function saveBackup() {
+    setBackupBusy(true);
+    setBackupNotice(null);
+    setError(null);
+    try {
+      const path = await native.createBackup();
+      setBackupNotice(
+        path
+          ? `Резервная копия сохранена: ${path}`
+          : 'Сохранение резервной копии отменено.',
+      );
+    } catch (reason) {
+      setError(errorText(reason));
+    } finally {
+      setBackupBusy(false);
+    }
+  }
+
   async function viewStatistics() {
     if (saved?.id) await onViewStatistics?.(saved.id);
     reset();
@@ -489,6 +512,7 @@ export function ImportDialog({
                   статистике.
                 </p>
               )}
+              {backupNotice && <p>{backupNotice}</p>}
             </section>
           );
         break;
@@ -646,9 +670,21 @@ export function ImportDialog({
     );
   } else if (stage === 'done') {
     actions = (
-      <button className="history-primary" onClick={() => void viewStatistics()}>
-        Посмотреть статистику
-      </button>
+      <div className="history-loading-actions">
+        <button
+          className="history-primary"
+          onClick={() => void viewStatistics()}
+        >
+          Посмотреть статистику
+        </button>
+        <button
+          className="history-secondary"
+          disabled={backupBusy}
+          onClick={() => void saveBackup()}
+        >
+          {backupBusy ? 'Сохраняем…' : 'Сохранить резервную копию'}
+        </button>
+      </div>
     );
   }
 

@@ -8,10 +8,12 @@ export function AddDataMenu({
   onChoose,
   compact = false,
   upwards = false,
+  primary = true,
 }: {
   onChoose: (source: ImportSource) => void;
   compact?: boolean;
   upwards?: boolean;
+  primary?: boolean;
 }) {
   const { t } = useI18n();
   return (
@@ -19,7 +21,7 @@ export function AddDataMenu({
       label={t('nav.addData')}
       text={compact ? undefined : t('nav.addData')}
       icon={compact ? <Add20Regular /> : undefined}
-      primary
+      primary={primary}
       upwards={upwards}
       items={[
         {

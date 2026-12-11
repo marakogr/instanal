@@ -26,7 +26,7 @@ const instagramBlue: BrandVariants = {
 
 const base = createDarkTheme(instagramBlue);
 
-export const theme: Theme = {
+export const darkTheme: Theme = {
   ...base,
   fontFamilyBase:
     "'Onest', -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif",
@@ -63,9 +63,9 @@ export const theme: Theme = {
 };
 
 export const chartColors = [
-  '#f5f5f5',
-  '#0095f6',
-  '#a78bfa',
-  '#f2b45d',
+  '#3b82f6',
+  '#8b5cf6',
+  '#ec4899',
+  '#f59e0b',
 ] as const;
-export const ChartThemeContext = createContext(theme);
+export const ChartThemeContext = createContext(darkTheme);

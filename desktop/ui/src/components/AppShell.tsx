@@ -1,8 +1,6 @@
-import { useState, type ReactNode } from 'react';
-import { Input } from '@fluentui/react-components';
+import type { ReactNode } from 'react';
 import {
   MoreHorizontal20Regular,
-  Search20Regular,
   People20Regular,
   Settings20Regular,
 } from '@fluentui/react-icons';
@@ -24,25 +22,9 @@ interface AppShellProps {
   onDelete: (conversation: ConversationSummary) => void;
   activity?: ImportActivity | null;
   onCompare: () => void;
+  onComparisonCustomize: () => void;
   compareActive: boolean;
   children: ReactNode;
-}
-
-function Logo() {
-  return (
-    <svg
-      className="brand-mark"
-      viewBox="0 0 24 24"
-      aria-hidden="true"
-      fill="none"
-      stroke="currentColor"
-      strokeWidth="1.7"
-    >
-      <rect x="2.5" y="2.5" width="19" height="19" rx="5.5" />
-      <circle cx="12" cy="12" r="4.2" />
-      <circle cx="17.6" cy="6.4" r="1" fill="currentColor" stroke="none" />
-    </svg>
-  );
 }
 
 export function AppShell({
@@ -56,52 +38,44 @@ export function AppShell({
   onDelete,
   activity,
   onCompare,
+  onComparisonCustomize,
   compareActive,
   children,
 }: AppShellProps) {
   const { t } = useI18n();
-  const [query, setQuery] = useState('');
-  const normalized = query.trim().toLocaleLowerCase('ru-RU');
-  const visible = conversations.filter(
-    (item) =>
-      !normalized ||
-      item.name.toLocaleLowerCase('ru-RU').includes(normalized) ||
-      (item.username ?? '').toLocaleLowerCase('ru-RU').includes(normalized),
-  );
 
   return (
     <div className="app-shell">
       <aside className="sidebar">
         <div className="brand">
-          <Logo />
+          <img className="brand-mark" src="/instanal-icon.svg" alt="" />
           <span className="wordmark">Instanal</span>
         </div>
 
-        <Input
-          className="search"
-          size="medium"
-          value={query}
-          onChange={(_, data) => setQuery(data.value)}
-          contentBefore={<Search20Regular />}
-          placeholder={t('nav.search')}
-          aria-label={t('nav.search')}
-        />
-
-        <div className="sidebar-primary-actions">
-          <button
-            className="sidebar-nav-item"
-            aria-current={compareActive ? 'page' : undefined}
-            onClick={onCompare}
-          >
-            <People20Regular aria-hidden="true" />
-            {t('nav.compare')}
-          </button>
-          <AddDataMenu onChoose={onImport} compact />
-        </div>
-
         <nav className="friend-nav" aria-label={t('nav.chats')}>
-          <div className="nav-heading">{t('nav.chats')}</div>
-          {visible.map((conversation) => (
+          <div className="compare-row">
+            <button
+              className="sidebar-nav-item compare-nav"
+              aria-current={compareActive ? 'page' : undefined}
+              onClick={onCompare}
+            >
+              <span className="compare-icon">
+                <People20Regular aria-hidden="true" />
+              </span>
+              {t('nav.compare')}
+            </button>
+            <ActionMenu
+              label="Действия сравнения"
+              icon={<MoreHorizontal20Regular />}
+              items={[
+                {
+                  label: 'Настроить сравнение',
+                  onSelect: onComparisonCustomize,
+                },
+              ]}
+            />
+          </div>
+          {conversations.map((conversation) => (
             <div
               key={conversation.id}
               className={`friend-row${conversation.id === selectedId && !compareActive ? ' selected' : ''}`}
@@ -157,7 +131,7 @@ export function AppShell({
               </span>
             </div>
           ))}
-          {visible.length === 0 && (
+          {conversations.length === 0 && (
             <p className="nav-empty">
               {conversations.length === 0
                 ? t('nav.emptyChats')
@@ -167,10 +141,13 @@ export function AppShell({
         </nav>
 
         <div className="sidebar-footer">
-          <button className="sidebar-nav-item" onClick={onSettings}>
-            <Settings20Regular aria-hidden="true" />
-            {t('nav.settings')}
-          </button>
+          <div className="sidebar-footer-actions">
+            <button className="sidebar-nav-item" onClick={onSettings}>
+              <Settings20Regular aria-hidden="true" />
+              {t('nav.settings')}
+            </button>
+            <AddDataMenu onChoose={onImport} compact upwards primary={false} />
+          </div>
         </div>
       </aside>
       <main id="main-content" className="main-content">

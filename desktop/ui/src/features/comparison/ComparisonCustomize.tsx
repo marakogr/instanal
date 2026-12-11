@@ -1,5 +1,3 @@
-import { useState } from 'react';
-import { Options24Regular } from '@fluentui/react-icons';
 import { Modal } from '../../components/Modal';
 import {
   defaultComparisonWidgets,
@@ -9,69 +7,62 @@ import {
 } from './catalog';
 
 interface ComparisonCustomizeProps {
+  open: boolean;
   widgets: readonly ComparisonWidgetId[];
   onChange: (widgets: ComparisonWidgetId[]) => void;
+  onClose: () => void;
 }
 
 export function ComparisonCustomize({
+  open,
   widgets,
   onChange,
+  onClose,
 }: ComparisonCustomizeProps) {
-  const [open, setOpen] = useState(false);
-
   return (
-    <>
-      <button className="ui-button" onClick={() => setOpen(true)}>
-        <Options24Regular aria-hidden="true" />
-        Настроить сравнение
-      </button>
-      <Modal
-        open={open}
-        title="Графики сравнения"
-        className="history-wizard"
-        onClose={() => setOpen(false)}
-        actions={
-          <div className="dialog-button-row">
-            <button
-              className="ui-button"
-              onClick={() => onChange([...defaultComparisonWidgets])}
-            >
-              Стандартный набор
-            </button>
-            <button
-              className="ui-button ui-button--primary"
-              onClick={() => setOpen(false)}
-            >
-              Готово
-            </button>
-          </div>
-        }
-      >
-        <p className="history-note">
-          Набор графиков общий для режима сравнения и сохраняется отдельно от
-          карточек чатов.
-        </p>
-        <div className="widget-options">
-          {comparisonCatalog.map((widget) => (
-            <label key={widget.id} className="widget-option">
-              <input
-                type="checkbox"
-                checked={widgets.includes(widget.id)}
-                onChange={(event) =>
-                  onChange(
-                    sortComparisonWidgets(
-                      event.target.checked
-                        ? [...widgets, widget.id]
-                        : widgets.filter((id) => id !== widget.id),
-                    ),
-                  )
-                }
-              />
-              {widget.title}
-            </label>
-          ))}
+    <Modal
+      open={open}
+      title="Графики сравнения"
+      className="history-wizard"
+      onClose={onClose}
+      actions={
+        <div className="dialog-button-row">
+          <button
+            className="ui-button"
+            onClick={() => onChange([...defaultComparisonWidgets])}
+          >
+            Стандартный набор
+          </button>
+          <button className="ui-button ui-button--primary" onClick={onClose}>
+            Готово
+          </button>
         </div>
-      </Modal>
-    </>
+      }
+    >
+      <p className="history-note">
+        Набор графиков общий для режима сравнения и сохраняется отдельно от
+        карточек чатов.
+      </p>
+      <div className="widget-options">
+        {comparisonCatalog.map((widget) => (
+          <label key={widget.id} className="widget-option">
+            <input
+              type="checkbox"
+              checked={widgets.includes(widget.id)}
+              onChange={(event) =>
+                onChange(
+                  sortComparisonWidgets(
+                    event.target.checked
+                      ? [...widgets, widget.id]
+                      : widgets.filter((id) => id !== widget.id),
+                  ),
+                )
+              }
+            />
+            {widget.title}
+          </label>
+        ))}
+      </div>
+    </Modal>
   );
 }

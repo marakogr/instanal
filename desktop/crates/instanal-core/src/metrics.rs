@@ -1,10 +1,12 @@
 use std::collections::BTreeMap;
 
-use chrono::{DateTime, Datelike, Days, Months, NaiveDate, Utc};
+use chrono::{DateTime, Datelike, Days, Months, NaiveDate, Timelike, Utc};
 use chrono_tz::Tz;
 use serde::{Deserialize, Serialize};
 
 use crate::archive::{Message, MessageKind};
+
+const WEEKDAYS: [&str; 7] = ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"];
 
 #[derive(Clone, Copy, Default, Deserialize, Serialize, PartialEq, Eq)]
 #[serde(rename_all = "snake_case")]
@@ -83,9 +85,17 @@ pub struct Totals {
     pub total: usize,
     pub sent: usize,
     pub received: usize,
+    /// Share of the owner's Reels that the friend reacted to.
     pub reaction_rate: Option<f64>,
+    /// Share of the friend's Reels that the owner reacted to.
+    pub reaction_rate_incoming: Option<f64>,
     pub reactions_by_me: usize,
     pub reactions_by_friend: usize,
+    /// Days with at least one Reel and the observed calendar span.
+    pub active_days: usize,
+    pub covered_days: usize,
+    pub avg_per_active_day: Option<f64>,
+    pub avg_per_day: Option<f64>,
 }
 
 #[derive(Debug, Default, Serialize)]
@@ -101,13 +111,51 @@ pub struct ReactionType {
 }
 
 #[derive(Debug, Default, Serialize)]
+pub struct PeakDay {
+    /// Local date in `YYYY-MM-DD`.
+    pub date: String,
+    pub total: usize,
+    pub sent: usize,
+    pub received: usize,
+}
+
+#[derive(Debug, Default, Serialize)]
+pub struct PeakMonth {
+    /// Local month in `YYYY-MM`.
+    pub bucket: String,
+    pub total: usize,
+    pub sent: usize,
+    pub received: usize,
+}
+
+#[derive(Debug, Default, Serialize)]
+pub struct WeekdayActivity {
+    /// `Mon`..`Sun`, Monday first.
+    pub weekday: String,
+    pub sent: usize,
+    pub received: usize,
+    pub reactions: usize,
+}
+
+#[derive(Debug, Default, Serialize)]
 pub struct DashboardData {
     pub activity: Vec<ActivityMonth>,
     pub totals: Totals,
     pub records: usize,
     pub text_messages: usize,
+    pub text_messages_sent: usize,
+    pub text_messages_received: usize,
     pub system_messages: usize,
     pub coverage: Coverage,
+    pub peak_day: Option<PeakDay>,
+    pub peak_month: Option<PeakMonth>,
+    /// Seven entries, Monday first, including days without activity.
+    pub weekdays: Vec<WeekdayActivity>,
+    /// Reel counts per local hour, 24 entries.
+    pub hours: Vec<usize>,
+    /// Months with Reels but no reaction from the owner / from the friend.
+    pub months_without_owner_reactions: Vec<String>,
+    pub months_without_friend_reactions: Vec<String>,
     /// Reels-only reaction distribution, like the original Superset charts.
     pub reactions_by_me_types: Vec<ReactionType>,
     pub reactions_by_friend_types: Vec<ReactionType>,
@@ -150,9 +198,16 @@ pub fn calculate(
     result.coverage.first_ms = messages.iter().map(|message| message.timestamp_ms).min();
     result.coverage.last_ms = messages.iter().map(|message| message.timestamp_ms).max();
     let mut reacted_sent = 0;
+    let mut reacted_received = 0;
     let mut earliest: Option<NaiveDate> = None;
+    let mut latest: Option<NaiveDate> = None;
     let mut me_types: BTreeMap<String, usize> = BTreeMap::new();
     let mut friend_types: BTreeMap<String, usize> = BTreeMap::new();
+    let mut day_counts: BTreeMap<NaiveDate, (usize, usize)> = BTreeMap::new();
+    let mut month_counts: BTreeMap<(i32, u32), (usize, usize)> = BTreeMap::new();
+    let mut month_flags: BTreeMap<(i32, u32), (usize, usize, usize)> = BTreeMap::new();
+    let mut weekday_counts = [(0usize, 0usize, 0usize); 7];
+    let mut hours = [0usize; 24];
     for message in messages {
         let Some(date) = DateTime::from_timestamp_millis(message.timestamp_ms) else {
             continue;
@@ -163,9 +218,17 @@ pub fn calculate(
             continue;
         }
         earliest = Some(earliest.map_or(day, |current| current.min(day)));
+        latest = Some(latest.map_or(day, |current| current.max(day)));
         result.records += 1;
         result.text_messages += usize::from(message.kind == MessageKind::Text);
         result.system_messages += usize::from(message.kind == MessageKind::System);
+        if message.kind == MessageKind::Text {
+            if message.sender_id == owner_id {
+                result.text_messages_sent += 1;
+            } else {
+                result.text_messages_received += 1;
+            }
+        }
         let start = granularity.start(day);
         let key = granularity.key(start);
         let bucket = buckets.entry(key.clone()).or_insert_with(|| ActivityMonth {
@@ -177,25 +240,43 @@ pub fn calculate(
             continue;
         }
         bucket.messages += 1;
+        let month_key = (local.year(), local.month());
+        let day_entry = day_counts.entry(day).or_default();
+        let month_entry = month_counts.entry(month_key).or_default();
+        let flags = month_flags.entry(month_key).or_insert((0, 0, 0));
+        flags.0 += 1;
+        let weekday = local.weekday().num_days_from_monday() as usize;
+        hours[local.hour() as usize] += 1;
         if message.sender_id == owner_id {
             bucket.sent += 1;
             result.totals.sent += 1;
+            day_entry.0 += 1;
+            month_entry.0 += 1;
+            weekday_counts[weekday].0 += 1;
             reacted_sent += usize::from(message.reactions.iter().any(|r| r.sender_id != owner_id));
         } else {
             bucket.received += 1;
             result.totals.received += 1;
+            day_entry.1 += 1;
+            month_entry.1 += 1;
+            weekday_counts[weekday].1 += 1;
+            reacted_received +=
+                usize::from(message.reactions.iter().any(|r| r.sender_id == owner_id));
         }
         for reaction in &message.reactions {
             if reaction.emoji.trim().is_empty() {
                 continue;
             }
+            weekday_counts[weekday].2 += 1;
             if reaction.sender_id == owner_id {
                 bucket.reactions_by_me += 1;
                 result.totals.reactions_by_me += 1;
+                flags.1 += 1;
                 *me_types.entry(reaction.emoji.clone()).or_default() += 1;
             } else {
                 bucket.reactions_by_friend += 1;
                 result.totals.reactions_by_friend += 1;
+                flags.2 += 1;
                 *friend_types.entry(reaction.emoji.clone()).or_default() += 1;
             }
         }
@@ -226,6 +307,81 @@ pub fn calculate(
     } else {
         Some(reacted_sent as f64 / result.totals.sent as f64)
     };
+    result.totals.reaction_rate_incoming = if result.totals.received == 0 {
+        None
+    } else {
+        Some(reacted_received as f64 / result.totals.received as f64)
+    };
+    result.totals.active_days = day_counts.len();
+    result.totals.covered_days = match (earliest, latest) {
+        (Some(first), Some(last)) => (last - first).num_days() as usize + 1,
+        _ => 0,
+    };
+    result.totals.avg_per_active_day = (result.totals.active_days > 0)
+        .then(|| result.totals.total as f64 / result.totals.active_days as f64);
+    result.totals.avg_per_day = (result.totals.covered_days > 0)
+        .then(|| result.totals.total as f64 / result.totals.covered_days as f64);
+
+    let mut best_day: Option<(NaiveDate, usize, usize)> = None;
+    for (day, (sent, received)) in &day_counts {
+        let total = sent + received;
+        let better =
+            best_day.is_none_or(|(_, best_sent, best_received)| total > best_sent + best_received);
+        if better {
+            best_day = Some((*day, *sent, *received));
+        }
+    }
+    result.peak_day = best_day.map(|(day, sent, received)| PeakDay {
+        date: day.format("%Y-%m-%d").to_string(),
+        total: sent + received,
+        sent,
+        received,
+    });
+
+    let mut best_month: Option<((i32, u32), usize, usize)> = None;
+    for (month, (sent, received)) in &month_counts {
+        let total = sent + received;
+        let better = best_month
+            .is_none_or(|(_, best_sent, best_received)| total > best_sent + best_received);
+        if better {
+            best_month = Some((*month, *sent, *received));
+        }
+    }
+    result.peak_month = best_month.map(|((year, month), sent, received)| PeakMonth {
+        bucket: format!("{year:04}-{month:02}"),
+        total: sent + received,
+        sent,
+        received,
+    });
+
+    result.weekdays = WEEKDAYS
+        .iter()
+        .enumerate()
+        .map(|(index, name)| {
+            let (sent, received, reactions) = weekday_counts[index];
+            WeekdayActivity {
+                weekday: (*name).to_owned(),
+                sent,
+                received,
+                reactions,
+            }
+        })
+        .collect();
+    result.hours = hours.to_vec();
+
+    for ((year, month), (reels, by_me, by_friend)) in &month_flags {
+        if *reels == 0 {
+            continue;
+        }
+        let bucket = format!("{year:04}-{month:02}");
+        if *by_me == 0 {
+            result.months_without_owner_reactions.push(bucket.clone());
+        }
+        if *by_friend == 0 {
+            result.months_without_friend_reactions.push(bucket);
+        }
+    }
+
     result.activity = buckets.into_values().collect();
     result.reactions_by_me_types = sorted_types(me_types);
     result.reactions_by_friend_types = sorted_types(friend_types);
@@ -598,5 +754,62 @@ mod period_tests {
             ),
             Err(crate::store::StoreError::InvalidPeriod)
         ));
+    }
+
+    #[test]
+    fn peak_rhythm_and_reciprocity_come_from_reels_only() {
+        let messages = vec![
+            reacted(
+                "2026-05-02T19:00:00Z",
+                "me",
+                MessageKind::Reel,
+                &[("friend", "❤")],
+            ),
+            reacted("2026-05-02T20:00:00Z", "friend", MessageKind::Reel, &[]),
+            reacted(
+                "2026-05-03T12:00:00Z",
+                "me",
+                MessageKind::Reel,
+                &[("friend", "😂")],
+            ),
+            reacted("2026-05-03T13:00:00Z", "me", MessageKind::Text, &[]),
+        ];
+        let data = calculate(
+            &messages,
+            "me",
+            Period::All,
+            chrono_tz::UTC,
+            Granularity::Month,
+        );
+        assert_eq!(data.totals.total, 3);
+        assert_eq!(data.totals.active_days, 2);
+        assert_eq!(data.totals.covered_days, 2);
+        assert_eq!(data.totals.avg_per_active_day, Some(1.5));
+        assert_eq!(data.totals.avg_per_day, Some(1.5));
+        assert_eq!(data.totals.reaction_rate, Some(1.0));
+        assert_eq!(data.totals.reaction_rate_incoming, Some(0.0));
+        assert_eq!(data.text_messages_sent, 1);
+        assert_eq!(data.text_messages_received, 0);
+
+        let peak_day = data.peak_day.as_ref().unwrap();
+        assert_eq!(peak_day.date, "2026-05-02");
+        assert_eq!(peak_day.total, 2);
+        let peak_month = data.peak_month.as_ref().unwrap();
+        assert_eq!(peak_month.bucket, "2026-05");
+        assert_eq!(peak_month.total, 3);
+
+        let saturday = &data.weekdays[5];
+        assert_eq!(saturday.sent, 1);
+        assert_eq!(saturday.received, 1);
+        assert_eq!(saturday.reactions, 1);
+        let sunday = &data.weekdays[6];
+        assert_eq!(sunday.sent, 1);
+        assert_eq!(sunday.reactions, 1);
+        assert_eq!(data.hours[19], 1);
+        assert_eq!(data.hours[20], 1);
+        assert_eq!(data.hours[12], 1);
+
+        assert_eq!(data.months_without_owner_reactions, ["2026-05"]);
+        assert!(data.months_without_friend_reactions.is_empty());
     }
 }

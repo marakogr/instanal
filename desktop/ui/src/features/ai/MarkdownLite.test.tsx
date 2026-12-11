@@ -7,7 +7,9 @@ afterEach(cleanup);
 it('renders headings, lists, emphasis and safe links', () => {
   render(
     <MarkdownLite
-      text={'## Наблюдения\n\n- **Отправок** больше\n- Реакции: `🔥`\n\n1. Первое\n2. Второе\n\n[источник](https://example.com)'}
+      text={
+        '## Наблюдения\n\n- **Отправок** больше\n- Реакции: `🔥`\n\n1. Первое\n2. Второе\n\n[источник](https://example.com)'
+      }
     />,
   );
   expect(screen.getByRole('heading', { name: 'Наблюдения' })).toBeTruthy();
@@ -20,7 +22,9 @@ it('renders headings, lists, emphasis and safe links', () => {
 });
 
 it('never interprets raw HTML from the provider', () => {
-  render(<MarkdownLite text={'<img src=x onerror=alert(1)>\n<script>x</script>'} />);
+  render(
+    <MarkdownLite text={'<img src=x onerror=alert(1)>\n<script>x</script>'} />,
+  );
   expect(document.querySelector('img')).toBeNull();
   expect(document.querySelector('script')).toBeNull();
   expect(screen.getByText(/<script>/)).toBeTruthy();

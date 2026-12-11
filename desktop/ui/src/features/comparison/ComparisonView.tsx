@@ -28,7 +28,8 @@ interface ComparisonViewProps {
   timezone?: string;
   granularity: Granularity;
   onGranularityChange: (granularity: Granularity) => void;
-  aiReady?: boolean;
+  customizeRequest?: number;
+  onCustomizeConsumed?: () => void;
 }
 
 function initialFriends(
@@ -59,7 +60,8 @@ export function ComparisonView({
   timezone = systemTimeZone,
   granularity,
   onGranularityChange,
-  aiReady = false,
+  customizeRequest = 0,
+  onCustomizeConsumed,
 }: ComparisonViewProps) {
   const [selected, setSelected] = useState(() => initialFriends(conversations));
   const [widgets, setWidgets] =
@@ -68,9 +70,16 @@ export function ComparisonView({
   const [entries, setEntries] = useState<ComparisonEntry[]>([]);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  const [aiRunToken, setAiRunToken] = useState(0);
   const [mode, setMode] = useState<'overview' | 'analysis'>('overview');
+  const [customizeOpen, setCustomizeOpen] = useState(false);
   const { t } = useI18n();
+
+  useEffect(() => {
+    if (customizeRequest > 0) {
+      setCustomizeOpen(true);
+      onCustomizeConsumed?.();
+    }
+  }, [customizeRequest, onCustomizeConsumed]);
 
   useEffect(() => {
     try {
@@ -155,20 +164,6 @@ export function ComparisonView({
           <h1>Сравнение друзей</h1>
           <span>Reels, реакции и активность рядом</span>
         </div>
-        <div className="conversation-actions">
-          {aiReady && selected.length >= 2 && (
-            <button
-              className="ui-button"
-              onClick={() => {
-                setMode('analysis');
-                setAiRunToken((value) => value + 1);
-              }}
-            >
-              {t('ai.analyze')}
-            </button>
-          )}
-          <ComparisonCustomize widgets={widgets} onChange={setWidgets} />
-        </div>
       </header>
 
       <div className="conversation-toolbar">
@@ -218,9 +213,14 @@ export function ComparisonView({
       {mode === 'analysis' ? (
         <AnalyzeTab
           kind="comparison"
-          runToken={aiRunToken}
-          run={() =>
-            native.analyzeComparison(selected, period, timezone, granularity)
+          run={(mode) =>
+            native.analyzeComparison(
+              selected,
+              period,
+              timezone,
+              granularity,
+              mode,
+            )
           }
         />
       ) : error ? (
@@ -233,6 +233,12 @@ export function ComparisonView({
           granularity={granularity}
         />
       )}
+      <ComparisonCustomize
+        open={customizeOpen}
+        widgets={widgets}
+        onChange={setWidgets}
+        onClose={() => setCustomizeOpen(false)}
+      />
     </article>
   );
 }

@@ -29,13 +29,23 @@ export function aiErrorText(code: unknown): string {
       break;
     case 'ai_truncated':
       message =
-        'Ответ оборвался по лимиту токенов. Попробуйте другую модель или повторите.';
+        'Модель израсходовала лимит на рассуждения. Выберите обычную модель (например, gpt-4o-mini или deepseek-chat).';
       break;
     case 'ai_refused':
       message = 'Провайдер отказался отвечать.';
       break;
     case 'ai_filtered':
       message = 'Ответ остановлен фильтром провайдера.';
+      break;
+    case 'export_font_unavailable':
+      message =
+        'Для PDF не найден системный шрифт с кириллицей. Установите Arial или DejaVu Sans, либо сохраните в Word.';
+      break;
+    case 'export_write_failed':
+      message = 'Не удалось записать файл. Проверьте папку и права.';
+      break;
+    case 'cannot_save_file':
+      message = 'Не удалось выбрать место для сохранения.';
       break;
     default:
       message = 'Анализ не выполнен.';

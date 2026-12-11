@@ -1,15 +1,32 @@
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
-mod capture_progress;
 mod ai;
+mod capture_progress;
 
-use std::{fs::File, io::BufReader, path::{Path, PathBuf}, process::Command, sync::{Arc, Mutex}};
+use std::{
+    fs::File,
+    io::BufReader,
+    path::{Path, PathBuf},
+    process::Command,
+    sync::{Arc, Mutex},
+};
 
-use instanal_core::{archive::{Archive, ConversationPreview, parse_har}, metrics::{DashboardData, Granularity, Period}, store::{AnalysisRecord, AnalysisSummary, ComparisonEntry, ConversationSummary, ImportEvent, ImportResult, MessagePage, NewAnalysis, Store}};
+use capture_progress::{CaptureProgress, forward_progress};
+use instanal_core::{
+    archive::{Archive, ConversationPreview, parse_har},
+    metrics::{DashboardData, Granularity, Period},
+    store::{
+        AnalysisRecord, AnalysisSummary, ComparisonEntry, ConversationSummary, ImportResult,
+        MessagePage, NewAnalysis, Store,
+    },
+};
 use serde::{Deserialize, Serialize};
 use tauri::{Manager, State};
 use tauri_plugin_dialog::DialogExt;
-use capture_progress::{CaptureProgress, forward_progress};
+
+mod backup;
+mod export;
+mod report;
 
 struct AppState {
     database: PathBuf,
@@ -19,53 +36,111 @@ struct AppState {
 }
 
 #[derive(Serialize)]
-struct Preview { conversations: Vec<ConversationPreview>, rejected_records: usize, rejected_responses: usize, duplicate_records: usize }
+struct Preview {
+    conversations: Vec<ConversationPreview>,
+    rejected_records: usize,
+    rejected_responses: usize,
+    duplicate_records: usize,
+}
 
 #[derive(Serialize, Deserialize)]
-struct BrowserChat { route: Option<String>, name: String, source_id: Option<String>, username: Option<String> }
+struct BrowserChat {
+    route: Option<String>,
+    name: String,
+    source_id: Option<String>,
+    username: Option<String>,
+}
 
 impl BrowserChat {
     fn key(&self) -> String {
-        if let Some(id) = &self.source_id { format!("source:{id}") }
-        else { self.route.clone().unwrap_or_default() }
+        if let Some(id) = &self.source_id {
+            format!("source:{id}")
+        } else {
+            self.route.clone().unwrap_or_default()
+        }
     }
 }
 
 #[derive(Serialize, Deserialize)]
-struct LoadOutcome { target_key: String, source_id: Option<String>, reason: String, messages: usize }
+struct LoadOutcome {
+    target_key: String,
+    source_id: Option<String>,
+    reason: String,
+    messages: usize,
+}
 
 #[derive(Serialize, Deserialize)]
-struct HistorySelection { targets: Vec<BrowserChat>, from_ms: i64, until_ms: i64 }
+struct HistorySelection {
+    targets: Vec<BrowserChat>,
+    from_ms: i64,
+    until_ms: i64,
+}
 
 #[derive(Deserialize)]
-struct CaptureFile { har: serde_json::Value, chats: Vec<BrowserChat>, outcomes: Vec<LoadOutcome> }
+struct CaptureFile {
+    har: serde_json::Value,
+    chats: Vec<BrowserChat>,
+    outcomes: Vec<LoadOutcome>,
+}
 
 #[derive(Serialize)]
-struct BrowserCapture { preview: Option<Preview>, chats: Vec<BrowserChat>, outcomes: Vec<LoadOutcome>, messages: usize, first_ms: Option<i64>, last_ms: Option<i64> }
+struct BrowserCapture {
+    preview: Option<Preview>,
+    chats: Vec<BrowserChat>,
+    outcomes: Vec<LoadOutcome>,
+    messages: usize,
+    first_ms: Option<i64>,
+    last_ms: Option<i64>,
+}
 
 fn valid_selection(selection: &HistorySelection) -> bool {
     selection.targets.len() == 1
-        && selection.from_ms >= 0 && selection.until_ms > selection.from_ms
+        && selection.from_ms >= 0
+        && selection.until_ms > selection.from_ms
         && selection.until_ms <= 4_133_980_800_000
         && selection.targets.iter().all(|target| {
             let valid_route = target.route.as_ref().is_none_or(|route| {
-                route.strip_prefix("/direct/t/").and_then(|value| value.strip_suffix('/'))
-                    .is_some_and(|id| !id.is_empty() && id.bytes().all(|byte| byte.is_ascii_digit()))
+                route
+                    .strip_prefix("/direct/t/")
+                    .and_then(|value| value.strip_suffix('/'))
+                    .is_some_and(|id| {
+                        !id.is_empty() && id.bytes().all(|byte| byte.is_ascii_digit())
+                    })
             });
-            let valid_id = target.source_id.as_ref().is_some_and(|id| !id.is_empty() && id.len() <= 512);
-            valid_route && (target.route.is_some() || valid_id)
-                && !target.name.trim().is_empty() && target.name.len() <= 1024
+            let valid_id = target
+                .source_id
+                .as_ref()
+                .is_some_and(|id| !id.is_empty() && id.len() <= 512);
+            valid_route
+                && (target.route.is_some() || valid_id)
+                && !target.name.trim().is_empty()
+                && target.name.len() <= 1024
         })
-        && selection.targets.iter().map(BrowserChat::key).collect::<std::collections::BTreeSet<_>>().len() == selection.targets.len()
+        && selection
+            .targets
+            .iter()
+            .map(BrowserChat::key)
+            .collect::<std::collections::BTreeSet<_>>()
+            .len()
+            == selection.targets.len()
 }
 
 fn restrict_capture(archive: &mut Archive, selection: &HistorySelection, outcomes: &[LoadOutcome]) {
     archive.conversations.retain(|id, conversation| {
-        if !outcomes.iter().any(|outcome| selection.targets.iter().any(|target| target.key() == outcome.target_key
-            && target.source_id.as_ref().is_none_or(|expected| expected == id)) && outcome.source_id.as_ref() == Some(id)) {
+        if !outcomes.iter().any(|outcome| {
+            selection.targets.iter().any(|target| {
+                target.key() == outcome.target_key
+                    && target
+                        .source_id
+                        .as_ref()
+                        .is_none_or(|expected| expected == id)
+            }) && outcome.source_id.as_ref() == Some(id)
+        }) {
             return false;
         }
-        conversation.messages.retain(|_, message| message.timestamp_ms >= selection.from_ms && message.timestamp_ms < selection.until_ms);
+        conversation.messages.retain(|_, message| {
+            message.timestamp_ms >= selection.from_ms && message.timestamp_ms < selection.until_ms
+        });
         !conversation.messages.is_empty()
     });
 }
@@ -78,10 +153,25 @@ mod capture_tests {
 
     #[test]
     fn pause_resume_and_stop_only_write_control_and_preserve_the_pending_archive() {
-        let unique = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap().as_nanos();
-        let path = std::env::temp_dir().join(format!("instanal-control-test-{}-{unique}.flag", std::process::id()));
-        let state = AppState { database: PathBuf::new(), data_dir: PathBuf::new(), pending: Arc::new(Mutex::new(Some(Archive::default()))), collect_stop: Arc::new(Mutex::new(Some(path.clone()))) };
-        for command in [b"pause".as_slice(), b"resume".as_slice(), b"stop".as_slice()] {
+        let unique = std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .unwrap()
+            .as_nanos();
+        let path = std::env::temp_dir().join(format!(
+            "instanal-control-test-{}-{unique}.flag",
+            std::process::id()
+        ));
+        let state = AppState {
+            database: PathBuf::new(),
+            data_dir: PathBuf::new(),
+            pending: Arc::new(Mutex::new(Some(Archive::default()))),
+            collect_stop: Arc::new(Mutex::new(Some(path.clone()))),
+        };
+        for command in [
+            b"pause".as_slice(),
+            b"resume".as_slice(),
+            b"stop".as_slice(),
+        ] {
             write_collect_control(&state, command).unwrap();
             assert_eq!(std::fs::read(&path).unwrap(), command);
             assert!(state.pending.lock().unwrap().is_some());
@@ -91,7 +181,16 @@ mod capture_tests {
 
     #[test]
     fn rejects_non_thread_targets_and_invalid_periods() {
-        let mut selection = HistorySelection { targets: vec![BrowserChat { route: Some("/direct/t/123/".into()), name: "Friend".into(), source_id: None, username: None }], from_ms: 100, until_ms: 200 };
+        let mut selection = HistorySelection {
+            targets: vec![BrowserChat {
+                route: Some("/direct/t/123/".into()),
+                name: "Friend".into(),
+                source_id: None,
+                username: None,
+            }],
+            from_ms: 100,
+            until_ms: 200,
+        };
         assert!(valid_selection(&selection));
         selection.targets[0].route = Some("https://evil.test/direct/t/123/".into());
         assert!(!valid_selection(&selection));
@@ -99,7 +198,12 @@ mod capture_tests {
         selection.until_ms = 100;
         assert!(!valid_selection(&selection));
         selection.until_ms = 200;
-        selection.targets.push(BrowserChat { route: Some("/direct/t/456/".into()), name: "Other".into(), source_id: None, username: None });
+        selection.targets.push(BrowserChat {
+            route: Some("/direct/t/456/".into()),
+            name: "Other".into(),
+            source_id: None,
+            username: None,
+        });
         assert!(!valid_selection(&selection));
     }
 
@@ -108,20 +212,59 @@ mod capture_tests {
         let mut archive = Archive::default();
         for id in ["selected", "unrelated"] {
             let info = ConversationInfo {
-                id: id.into(), name: id.into(), username: None, owner_id: Some("owner".into()),
-                is_group: Some(false), participants: BTreeMap::new(),
+                id: id.into(),
+                name: id.into(),
+                username: None,
+                owner_id: Some("owner".into()),
+                is_group: Some(false),
+                participants: BTreeMap::new(),
             };
-            let messages = [99, 100, 199, 200].into_iter().map(|time| {
-                let id = time.to_string();
-                (id.clone(), Message { id, sender_id: "owner".into(), sender_name: None, timestamp_ms: time,
-                    text: None, kind: MessageKind::Text, shared_url: None, reactions: vec![] })
-            }).collect();
-            archive.conversations.insert(id.into(), Conversation { info, messages });
+            let messages = [99, 100, 199, 200]
+                .into_iter()
+                .map(|time| {
+                    let id = time.to_string();
+                    (
+                        id.clone(),
+                        Message {
+                            id,
+                            sender_id: "owner".into(),
+                            sender_name: None,
+                            timestamp_ms: time,
+                            text: None,
+                            kind: MessageKind::Text,
+                            shared_url: None,
+                            reactions: vec![],
+                        },
+                    )
+                })
+                .collect();
+            archive
+                .conversations
+                .insert(id.into(), Conversation { info, messages });
         }
-        let selection = HistorySelection { targets: vec![BrowserChat { route: None, source_id: Some("selected".into()), name: "Friend".into(), username: None }], from_ms: 100, until_ms: 200 };
+        let selection = HistorySelection {
+            targets: vec![BrowserChat {
+                route: None,
+                source_id: Some("selected".into()),
+                name: "Friend".into(),
+                username: None,
+            }],
+            from_ms: 100,
+            until_ms: 200,
+        };
         let outcomes = vec![
-            LoadOutcome { target_key: "source:selected".into(), source_id: Some("selected".into()), reason: "cancelled".into(), messages: 4 },
-            LoadOutcome { target_key: "source:selected".into(), source_id: Some("unrelated".into()), reason: "identity_mismatch".into(), messages: 4 },
+            LoadOutcome {
+                target_key: "source:selected".into(),
+                source_id: Some("selected".into()),
+                reason: "cancelled".into(),
+                messages: 4,
+            },
+            LoadOutcome {
+                target_key: "source:selected".into(),
+                source_id: Some("unrelated".into()),
+                reason: "identity_mismatch".into(),
+                messages: 4,
+            },
         ];
         restrict_capture(&mut archive, &selection, &outcomes);
         assert_eq!(archive.conversations.len(), 1);
@@ -130,34 +273,55 @@ mod capture_tests {
     }
 }
 
-fn finish_preview(pending: &Arc<Mutex<Option<Archive>>>, archive: Archive) -> Result<Preview, String> {
+fn finish_preview(
+    pending: &Arc<Mutex<Option<Archive>>>,
+    archive: Archive,
+) -> Result<Preview, String> {
     let conversations = archive.previews();
     if conversations.iter().all(|item| item.records == 0) {
         return Err("no_message_events".to_owned());
     }
-    let preview = Preview { conversations, rejected_records:archive.rejected_records,
-        rejected_responses:archive.rejected_responses, duplicate_records:archive.duplicate_records };
+    let preview = Preview {
+        conversations,
+        rejected_records: archive.rejected_records,
+        rejected_responses: archive.rejected_responses,
+        duplicate_records: archive.duplicate_records,
+    };
     *pending.lock().map_err(|_| "internal_error")? = Some(archive);
     Ok(preview)
 }
 
 #[tauri::command]
-async fn choose_har(app: tauri::AppHandle, state: State<'_,AppState>) -> Result<Option<Preview>, String> {
+async fn choose_har(
+    app: tauri::AppHandle,
+    state: State<'_, AppState>,
+) -> Result<Option<Preview>, String> {
     let pending = state.pending.clone();
     tauri::async_runtime::spawn_blocking(move || {
         *pending.lock().map_err(|_| "internal_error")? = None;
-        let Some(file) = app.dialog().file().add_filter("Instagram HAR", &["har", "json"]).blocking_pick_file() else { return Ok(None); };
+        let Some(file) = app
+            .dialog()
+            .file()
+            .add_filter("Instagram HAR", &["har", "json"])
+            .blocking_pick_file()
+        else {
+            return Ok(None);
+        };
         let path = file.into_path().map_err(|_| "cannot_open_file")?;
         let file = File::open(path).map_err(|_| "cannot_open_file")?;
         let archive = parse_har(BufReader::new(file)).map_err(|_| "invalid_har")?;
         finish_preview(&pending, archive).map(Some)
-    }).await.map_err(|_| "internal_error".to_owned())?
+    })
+    .await
+    .map_err(|_| "internal_error".to_owned())?
 }
 
 fn find_collector() -> Result<PathBuf, String> {
     if let Some(value) = std::env::var_os("INSTANAL_COLLECTOR") {
         let candidate = PathBuf::from(value);
-        if candidate.is_file() { return Ok(candidate); }
+        if candidate.is_file() {
+            return Ok(candidate);
+        }
     }
     let mut directory = std::env::current_exe()
         .ok()
@@ -165,19 +329,31 @@ fn find_collector() -> Result<PathBuf, String> {
     for _ in 0..6 {
         let Some(current) = directory else { break };
         let candidate = current.join("collector").join("collect.mjs");
-        if candidate.is_file() { return Ok(candidate); }
+        if candidate.is_file() {
+            return Ok(candidate);
+        }
         directory = current.parent().map(Path::to_path_buf);
     }
     if let Ok(current) = std::env::current_dir() {
         let candidate = current.join("collector").join("collect.mjs");
-        if candidate.is_file() { return Ok(candidate); }
+        if candidate.is_file() {
+            return Ok(candidate);
+        }
     }
     Err("collector_unavailable".to_owned())
 }
 
 #[tauri::command]
-async fn collect_history(app: tauri::AppHandle, state: State<'_,AppState>, selection: Option<HistorySelection>, on_progress: tauri::ipc::Channel<CaptureProgress>) -> Result<BrowserCapture, String> {
-    if selection.as_ref().is_some_and(|value| !valid_selection(value)) {
+async fn collect_history(
+    app: tauri::AppHandle,
+    state: State<'_, AppState>,
+    selection: Option<HistorySelection>,
+    on_progress: tauri::ipc::Channel<CaptureProgress>,
+) -> Result<BrowserCapture, String> {
+    if selection
+        .as_ref()
+        .is_some_and(|value| !valid_selection(value))
+    {
         return Err("invalid_selection".to_owned());
     }
     let pending = state.pending.clone();
@@ -188,17 +364,13 @@ async fn collect_history(app: tauri::AppHandle, state: State<'_,AppState>, selec
         .app_data_dir()
         .map_err(|_| "internal_error".to_owned())?
         .join("browser-profile");
-    let output = std::env::temp_dir().join(format!(
-        "instanal-collect-{}.har",
-        std::process::id()
-    ));
-    let stop_path = std::env::temp_dir().join(format!(
-        "instanal-stop-{}.flag",
-        std::process::id()
-    ));
+    let output = std::env::temp_dir().join(format!("instanal-collect-{}.har", std::process::id()));
+    let stop_path = std::env::temp_dir().join(format!("instanal-stop-{}.flag", std::process::id()));
     {
         let mut slot = stop_slot.lock().map_err(|_| "internal_error")?;
-        if slot.is_some() { return Err("collector_busy".to_owned()); }
+        if slot.is_some() {
+            return Err("collector_busy".to_owned());
+        }
         let _ = std::fs::remove_file(&stop_path);
         *slot = Some(stop_path.clone());
     }
@@ -206,71 +378,108 @@ async fn collect_history(app: tauri::AppHandle, state: State<'_,AppState>, selec
         // Always clean up private capture files, including parse / launch failures.
         struct CaptureCleanup(Vec<PathBuf>);
         impl Drop for CaptureCleanup {
-            fn drop(&mut self) { for path in &self.0 { let _ = std::fs::remove_file(path); } }
+            fn drop(&mut self) {
+                for path in &self.0 {
+                    let _ = std::fs::remove_file(path);
+                }
+            }
         }
         let selection_path = output.with_extension("selection.json");
-        let _cleanup = CaptureCleanup(vec![output.clone(), selection_path.clone(), stop_path.clone()]);
+        let _cleanup = CaptureCleanup(vec![
+            output.clone(),
+            selection_path.clone(),
+            stop_path.clone(),
+        ]);
         let run = || -> Result<BrowserCapture, String> {
-        *pending.lock().map_err(|_| "internal_error")? = None;
-        let mut command = Command::new("node");
-        command
-            .arg(&script)
-            .arg("--out")
-            .arg(&output)
-            .arg("--profile")
-            .arg(&profile)
-            .arg("--stop-file")
-            .arg(&stop_path)
-            .stdout(std::process::Stdio::piped())
-            .stderr(std::process::Stdio::null());
-        if let Some(selection) = &selection {
-            let bytes = serde_json::to_vec(selection).map_err(|_| "invalid_selection")?;
-            std::fs::write(&selection_path, bytes).map_err(|_| "collector_failed")?;
-            command.arg("--selection").arg(&selection_path);
-        }
-        #[cfg(windows)]
-        {
-            use std::os::windows::process::CommandExt;
-            command.creation_flags(0x0800_0000);
-        }
-        let mut child = command.spawn().map_err(|_| "collector_unavailable".to_owned())?;
-        let Some(stdout) = child.stdout.take() else {
-            let _ = child.kill();
-            let _ = child.wait();
-            return Err("collector_failed".to_owned());
-        };
-        let progress_result = forward_progress(BufReader::new(stdout), |event| { let _ = on_progress.send(event); });
-        if progress_result.is_err() { let _ = child.kill(); }
-        let result = child.wait();
-        let _ = std::fs::remove_file(&stop_path);
-        progress_result.map_err(|_| "collector_failed".to_owned())?;
-        let result = result.map_err(|_| "collector_unavailable".to_owned())?;
-        if !result.success() {
-            let _ = std::fs::remove_file(&output);
-            return Err(match result.code() {
-                Some(3) => "browser_network_error".to_owned(),
-                Some(4) => "browser_unavailable".to_owned(),
-                Some(5) => "recording_empty".to_owned(),
-                _ => "collector_failed".to_owned(),
+            *pending.lock().map_err(|_| "internal_error")? = None;
+            let mut command = Command::new("node");
+            command
+                .arg(&script)
+                .arg("--out")
+                .arg(&output)
+                .arg("--profile")
+                .arg(&profile)
+                .arg("--stop-file")
+                .arg(&stop_path)
+                .stdout(std::process::Stdio::piped())
+                .stderr(std::process::Stdio::null());
+            if let Some(selection) = &selection {
+                let bytes = serde_json::to_vec(selection).map_err(|_| "invalid_selection")?;
+                std::fs::write(&selection_path, bytes).map_err(|_| "collector_failed")?;
+                command.arg("--selection").arg(&selection_path);
+            }
+            #[cfg(windows)]
+            {
+                use std::os::windows::process::CommandExt;
+                command.creation_flags(0x0800_0000);
+            }
+            let mut child = command
+                .spawn()
+                .map_err(|_| "collector_unavailable".to_owned())?;
+            let Some(stdout) = child.stdout.take() else {
+                let _ = child.kill();
+                let _ = child.wait();
+                return Err("collector_failed".to_owned());
+            };
+            let progress_result = forward_progress(BufReader::new(stdout), |event| {
+                let _ = on_progress.send(event);
             });
-        }
-        let file = File::open(&output).map_err(|_| "collector_failed".to_owned())?;
-        let captured: CaptureFile = serde_json::from_reader(BufReader::new(file)).map_err(|_| "collector_failed")?;
-        let har = serde_json::to_vec(&captured.har).map_err(|_| "collector_failed")?;
-        let mut archive = parse_har(har.as_slice()).map_err(|_| "collector_failed".to_owned())?;
-        if let Some(selection) = &selection { restrict_capture(&mut archive, selection, &captured.outcomes); }
-        let messages: Vec<_> = archive.conversations.values().flat_map(|conversation| conversation.messages.values())
-            .filter(|message| message.kind != instanal_core::archive::MessageKind::System).collect();
-        let first_ms = messages.iter().map(|message| message.timestamp_ms).min();
-        let last_ms = messages.iter().map(|message| message.timestamp_ms).max();
-        let messages = messages.len();
-        let preview = if archive.conversations.values().any(|item| !item.messages.is_empty()) {
-            Some(finish_preview(&pending, archive)?)
-        } else { None };
-        Ok(BrowserCapture { preview, chats: captured.chats, outcomes: captured.outcomes, messages, first_ms, last_ms })
+            if progress_result.is_err() {
+                let _ = child.kill();
+            }
+            let result = child.wait();
+            let _ = std::fs::remove_file(&stop_path);
+            progress_result.map_err(|_| "collector_failed".to_owned())?;
+            let result = result.map_err(|_| "collector_unavailable".to_owned())?;
+            if !result.success() {
+                let _ = std::fs::remove_file(&output);
+                return Err(match result.code() {
+                    Some(3) => "browser_network_error".to_owned(),
+                    Some(4) => "browser_unavailable".to_owned(),
+                    Some(5) => "recording_empty".to_owned(),
+                    _ => "collector_failed".to_owned(),
+                });
+            }
+            let file = File::open(&output).map_err(|_| "collector_failed".to_owned())?;
+            let captured: CaptureFile =
+                serde_json::from_reader(BufReader::new(file)).map_err(|_| "collector_failed")?;
+            let har = serde_json::to_vec(&captured.har).map_err(|_| "collector_failed")?;
+            let mut archive =
+                parse_har(har.as_slice()).map_err(|_| "collector_failed".to_owned())?;
+            if let Some(selection) = &selection {
+                restrict_capture(&mut archive, selection, &captured.outcomes);
+            }
+            let messages: Vec<_> = archive
+                .conversations
+                .values()
+                .flat_map(|conversation| conversation.messages.values())
+                .filter(|message| message.kind != instanal_core::archive::MessageKind::System)
+                .collect();
+            let first_ms = messages.iter().map(|message| message.timestamp_ms).min();
+            let last_ms = messages.iter().map(|message| message.timestamp_ms).max();
+            let messages = messages.len();
+            let preview = if archive
+                .conversations
+                .values()
+                .any(|item| !item.messages.is_empty())
+            {
+                Some(finish_preview(&pending, archive)?)
+            } else {
+                None
+            };
+            Ok(BrowserCapture {
+                preview,
+                chats: captured.chats,
+                outcomes: captured.outcomes,
+                messages,
+                first_ms,
+                last_ms,
+            })
         };
         let result = run();
-        if let Ok(mut slot) = stop_slot.lock() { *slot = None; }
+        if let Ok(mut slot) = stop_slot.lock() {
+            *slot = None;
+        }
         result
     })
     .await
@@ -278,7 +487,7 @@ async fn collect_history(app: tauri::AppHandle, state: State<'_,AppState>, selec
 }
 
 #[tauri::command]
-async fn stop_collect(state: State<'_,AppState>) -> Result<(), String> {
+async fn stop_collect(state: State<'_, AppState>) -> Result<(), String> {
     write_collect_control(&state, b"stop")
 }
 
@@ -305,42 +514,78 @@ async fn resume_collect(state: State<'_, AppState>) -> Result<(), String> {
 }
 
 #[tauri::command]
-async fn discard_preview(state: State<'_,AppState>) -> Result<(), String> {
+async fn discard_preview(state: State<'_, AppState>) -> Result<(), String> {
     *state.pending.lock().map_err(|_| "internal_error")? = None;
     Ok(())
 }
 
 #[tauri::command]
-async fn import_selected(ids: Vec<String>, state: State<'_,AppState>) -> Result<ImportResult, String> {
-    let pending = state.pending.clone(); let database = state.database.clone();
+async fn import_selected(
+    ids: Vec<String>,
+    state: State<'_, AppState>,
+) -> Result<ImportResult, String> {
+    let pending = state.pending.clone();
+    let database = state.database.clone();
     tauri::async_runtime::spawn_blocking(move || {
         let mut pending = pending.lock().map_err(|_| "internal_error")?;
         let archive = pending.as_ref().ok_or("no_preview")?;
-        let result = Store::open(&database).and_then(|mut store| store.import(archive,&ids)).map_err(|error| error.to_string())?;
+        let result = Store::open(&database)
+            .and_then(|mut store| store.import(archive, &ids))
+            .map_err(|error| error.to_string())?;
         *pending = None;
         Ok(result)
-    }).await.map_err(|_| "internal_error".to_owned())?
+    })
+    .await
+    .map_err(|_| "internal_error".to_owned())?
 }
 
 #[tauri::command]
-async fn list_conversations(state: State<'_,AppState>) -> Result<Vec<ConversationSummary>, String> {
+async fn list_conversations(
+    state: State<'_, AppState>,
+) -> Result<Vec<ConversationSummary>, String> {
     let path = state.database.clone();
-    tauri::async_runtime::spawn_blocking(move || Store::open(&path).and_then(|store| store.conversations()).map_err(|error| error.to_string()))
-        .await.map_err(|_| "internal_error".to_owned())?
+    tauri::async_runtime::spawn_blocking(move || {
+        Store::open(&path)
+            .and_then(|store| store.conversations())
+            .map_err(|error| error.to_string())
+    })
+    .await
+    .map_err(|_| "internal_error".to_owned())?
 }
 
 #[tauri::command]
-async fn get_dashboard(id: String, period: Period, timezone: String, granularity: Granularity, state: State<'_, AppState>) -> Result<DashboardData, String> {
+async fn get_dashboard(
+    id: String,
+    period: Period,
+    timezone: String,
+    granularity: Granularity,
+    state: State<'_, AppState>,
+) -> Result<DashboardData, String> {
     let path = state.database.clone();
-    tauri::async_runtime::spawn_blocking(move || Store::open(&path).and_then(|store| store.dashboard(&id,period,&timezone,granularity)).map_err(|error| error.to_string()))
-        .await.map_err(|_| "internal_error".to_owned())?
+    tauri::async_runtime::spawn_blocking(move || {
+        Store::open(&path)
+            .and_then(|store| store.dashboard(&id, period, &timezone, granularity))
+            .map_err(|error| error.to_string())
+    })
+    .await
+    .map_err(|_| "internal_error".to_owned())?
 }
 
 #[tauri::command]
-async fn get_message_page(id: String, page: usize, page_size: usize, state: State<'_,AppState>) -> Result<MessagePage, String> {
+async fn get_message_page(
+    id: String,
+    page: usize,
+    page_size: usize,
+    state: State<'_, AppState>,
+) -> Result<MessagePage, String> {
     let path = state.database.clone();
-    tauri::async_runtime::spawn_blocking(move || Store::open(&path).and_then(|store| store.message_page(&id,page,page_size)).map_err(|error| error.to_string()))
-        .await.map_err(|_| "internal_error".to_owned())?
+    tauri::async_runtime::spawn_blocking(move || {
+        Store::open(&path)
+            .and_then(|store| store.message_page(&id, page, page_size))
+            .map_err(|error| error.to_string())
+    })
+    .await
+    .map_err(|_| "internal_error".to_owned())?
 }
 
 #[tauri::command]
@@ -359,13 +604,6 @@ async fn compare_conversations(
     })
     .await
     .map_err(|_| "internal_error".to_owned())?
-}
-
-#[tauri::command]
-async fn get_imports(id: String, state: State<'_, AppState>) -> Result<Vec<ImportEvent>, String> {
-    let path = state.database.clone();
-    tauri::async_runtime::spawn_blocking(move || Store::open(&path).and_then(|store| store.import_history(&id)).map_err(|error| error.to_string()))
-        .await.map_err(|_| "internal_error".to_owned())?
 }
 
 #[tauri::command]
@@ -413,6 +651,7 @@ async fn analyze_conversation(
     period: Period,
     timezone: String,
     granularity: Granularity,
+    mode: ai::AnalysisMode,
     state: State<'_, AppState>,
 ) -> Result<AnalysisRecord, String> {
     if !ai::valid_request(period, granularity) {
@@ -428,18 +667,23 @@ async fn analyze_conversation(
         let data = store
             .dashboard(&id, period, &timezone, granularity)
             .map_err(|error| error.to_string())?;
-        let analysis = ai::analyze_conversation(&dir, &data, &timezone)?;
+        let analysis = ai::analyze_conversation(&dir, &data, &timezone, mode)?;
+        let subject = store
+            .conversation_subject(&id)
+            .map_err(|error| error.to_string())?;
+        let body = format!("**Чат:** {subject}\n\n{}", analysis.text);
         store
             .save_analysis(NewAnalysis {
                 kind: "conversation",
                 conversation_id: Some(&id),
                 targets: std::slice::from_ref(&id),
+                mode: mode.id(),
                 period: &period_json,
                 timezone: &timezone,
                 granularity: &granularity_json,
                 provider: &analysis.provider,
                 model: &analysis.model,
-                body: &analysis.text,
+                body: &body,
             })
             .map_err(|error| error.to_string())
     })
@@ -453,6 +697,7 @@ async fn analyze_comparison(
     period: Period,
     timezone: String,
     granularity: Granularity,
+    mode: ai::AnalysisMode,
     state: State<'_, AppState>,
 ) -> Result<AnalysisRecord, String> {
     if !(2..=4).contains(&ids.len()) || !ai::valid_request(period, granularity) {
@@ -473,18 +718,23 @@ async fn analyze_comparison(
                     .map_err(|error| error.to_string())?,
             );
         }
-        let analysis = ai::analyze_comparison(&dir, &dashboards, &timezone)?;
+        let analysis = ai::analyze_comparison(&dir, &dashboards, &timezone, mode)?;
+        let subject = store
+            .comparison_subject(&ids)
+            .map_err(|error| error.to_string())?;
+        let body = format!("**Сравнение:** {subject}\n\n{}", analysis.text);
         store
             .save_analysis(NewAnalysis {
                 kind: "comparison",
                 conversation_id: None,
                 targets: &ids,
+                mode: mode.id(),
                 period: &period_json,
                 timezone: &timezone,
                 granularity: &granularity_json,
                 provider: &analysis.provider,
                 model: &analysis.model,
-                body: &analysis.text,
+                body: &body,
             })
             .map_err(|error| error.to_string())
     })
@@ -521,6 +771,118 @@ async fn get_analysis(id: i64, state: State<'_, AppState>) -> Result<AnalysisRec
 }
 
 #[tauri::command]
+async fn export_analysis(
+    app: tauri::AppHandle,
+    id: i64,
+    format: export::ExportFormat,
+    state: State<'_, AppState>,
+) -> Result<Option<String>, String> {
+    let database = state.database.clone();
+    tauri::async_runtime::spawn_blocking(move || {
+        let store = Store::open(&database).map_err(|error| error.to_string())?;
+        let record = store.analysis(id).map_err(|error| error.to_string())?;
+        let name = export::default_name(&record, format);
+        let Some(file) = app
+            .dialog()
+            .file()
+            .set_file_name(&name)
+            .add_filter(format.label(), &[format.extension()])
+            .blocking_save_file()
+        else {
+            return Ok(None);
+        };
+        let path = file
+            .into_path()
+            .map_err(|_| "cannot_save_file".to_owned())?;
+        export::export(&record, format, &path)?;
+        Ok(Some(path.to_string_lossy().into_owned()))
+    })
+    .await
+    .map_err(|_| "internal_error".to_owned())?
+}
+
+#[tauri::command]
+async fn create_backup(
+    app: tauri::AppHandle,
+    state: State<'_, AppState>,
+) -> Result<Option<String>, String> {
+    let database = state.database.clone();
+    tauri::async_runtime::spawn_blocking(move || {
+        let name = format!(
+            "instanal-backup-{}.zip",
+            chrono::Utc::now().format("%Y-%m-%d")
+        );
+        let Some(file) = app
+            .dialog()
+            .file()
+            .set_file_name(&name)
+            .add_filter("Instanal backup", &["zip"])
+            .blocking_save_file()
+        else {
+            return Ok(None);
+        };
+        let path = file
+            .into_path()
+            .map_err(|_| "cannot_save_file".to_owned())?;
+        backup::create(&database, &path)?;
+        Ok(Some(path.to_string_lossy().into_owned()))
+    })
+    .await
+    .map_err(|_| "internal_error".to_owned())?
+}
+
+#[tauri::command]
+async fn restore_backup(
+    app: tauri::AppHandle,
+    state: State<'_, AppState>,
+) -> Result<Option<ImportResult>, String> {
+    let database = state.database.clone();
+    tauri::async_runtime::spawn_blocking(move || {
+        let Some(file) = app
+            .dialog()
+            .file()
+            .add_filter("Instanal backup", &["zip", "sqlite", "db"])
+            .blocking_pick_file()
+        else {
+            return Ok(None);
+        };
+        let path = file
+            .into_path()
+            .map_err(|_| "cannot_open_file".to_owned())?;
+        backup::restore(&path, &database).map(Some)
+    })
+    .await
+    .map_err(|_| "internal_error".to_owned())?
+}
+
+#[tauri::command]
+async fn save_report(
+    app: tauri::AppHandle,
+    name: String,
+    html: String,
+) -> Result<Option<String>, String> {
+    tauri::async_runtime::spawn_blocking(move || {
+        let suggested = report::suggested_name(&name);
+        let Some(file) = app
+            .dialog()
+            .file()
+            .set_file_name(&suggested)
+            .add_filter("HTML report", &["html"])
+            .blocking_save_file()
+        else {
+            return Ok(None);
+        };
+        let path = file
+            .into_path()
+            .map_err(|_| "cannot_save_file".to_owned())?;
+        report::save(&html, &path)?;
+        Ok(Some(path.to_string_lossy().into_owned()))
+    })
+    .await
+    .map_err(|_| "internal_error".to_owned())?
+}
+
+#[tauri::command]
 async fn delete_analysis(id: i64, state: State<'_, AppState>) -> Result<(), String> {
     let database = state.database.clone();
     tauri::async_runtime::spawn_blocking(move || {
@@ -530,6 +892,71 @@ async fn delete_analysis(id: i64, state: State<'_, AppState>) -> Result<(), Stri
     })
     .await
     .map_err(|_| "internal_error".to_owned())?
+}
+
+#[cfg(test)]
+mod real_analysis_tests {
+    use super::*;
+    use chrono::NaiveDate;
+
+    /// Opt-in smoke test for a real database and a configured provider:
+    /// INSTANAL_TEST_DB=... INSTANAL_TEST_CONVERSATION=... cargo test -- --ignored
+    #[test]
+    #[ignore = "requires a real database and a configured AI provider"]
+    fn runs_brief_and_detailed_analyses_for_a_conversation() {
+        let database = std::env::var("INSTANAL_TEST_DB").expect("INSTANAL_TEST_DB");
+        let conversation =
+            std::env::var("INSTANAL_TEST_CONVERSATION").expect("INSTANAL_TEST_CONVERSATION");
+        let timezone =
+            std::env::var("INSTANAL_TEST_TIMEZONE").unwrap_or_else(|_| "Europe/Moscow".into());
+        let from: NaiveDate = std::env::var("INSTANAL_TEST_FROM")
+            .unwrap_or_else(|_| "2026-01-01".into())
+            .parse()
+            .expect("INSTANAL_TEST_FROM");
+        let through: NaiveDate = std::env::var("INSTANAL_TEST_THROUGH")
+            .map(|value| value.parse().expect("INSTANAL_TEST_THROUGH"))
+            .unwrap_or_else(|_| chrono::Utc::now().date_naive());
+        let path = PathBuf::from(&database);
+        let data_dir = std::env::var("INSTANAL_TEST_DATA_DIR")
+            .map(PathBuf::from)
+            .unwrap_or_else(|_| path.parent().expect("database parent").to_path_buf());
+        let period = Period::Custom { from, through };
+        let period_json = serde_json::to_string(&period).expect("period json");
+        let mut store = Store::open(&path).expect("store");
+        let data = store
+            .dashboard(&conversation, period, &timezone, Granularity::Month)
+            .expect("dashboard");
+        println!(
+            "period {from}..{through}, reels {}, active days {}",
+            data.totals.total, data.totals.active_days
+        );
+        for mode in [ai::AnalysisMode::Brief, ai::AnalysisMode::Detailed] {
+            let analysis =
+                ai::analyze_conversation(&data_dir, &data, &timezone, mode).expect("analysis");
+            let subject = store.conversation_subject(&conversation).expect("subject");
+            let body = format!("**Чат:** {subject}\n\n{}", analysis.text);
+            let record = store
+                .save_analysis(NewAnalysis {
+                    kind: "conversation",
+                    conversation_id: Some(&conversation),
+                    targets: std::slice::from_ref(&conversation),
+                    mode: mode.id(),
+                    period: &period_json,
+                    timezone: &timezone,
+                    granularity: "\"month\"",
+                    provider: &analysis.provider,
+                    model: &analysis.model,
+                    body: &body,
+                })
+                .expect("save analysis");
+            println!(
+                "\n===== {} (id {}) =====\n{}\n",
+                mode.id(),
+                record.id,
+                record.body
+            );
+        }
+    }
 }
 
 fn main() {
@@ -561,7 +988,6 @@ fn main() {
             get_dashboard,
             compare_conversations,
             get_message_page,
-            get_imports,
             delete_conversation,
             ai_settings,
             save_ai_settings,
@@ -570,6 +996,10 @@ fn main() {
             analyze_comparison,
             list_analyses,
             get_analysis,
+            export_analysis,
+            create_backup,
+            restore_backup,
+            save_report,
             delete_analysis
         ])
         .run(tauri::generate_context!())

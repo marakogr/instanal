@@ -372,24 +372,6 @@ fn month_buckets_follow_the_selected_timezone() {
 }
 
 #[test]
-fn import_history_records_counts_per_import() {
-    let archive = parse(vec![thread(
-        "t1",
-        "Друг",
-        false,
-        vec![text("m1", "friend", "2026-06-10T10:00:00Z", "one")],
-    )]);
-    let mut store = Store::in_memory().unwrap();
-    store.import(&archive, &["t1".to_owned()]).unwrap();
-    store.import(&archive, &["t1".to_owned()]).unwrap();
-    let history = store.import_history("t1").unwrap();
-    assert_eq!(history.len(), 2);
-    assert_eq!(history[0].added, 0);
-    assert_eq!(history[0].unchanged, 1);
-    assert_eq!(history[1].added, 1);
-}
-
-#[test]
 fn comparison_keeps_each_conversation_independent() {
     let archive = parse(vec![
         thread(

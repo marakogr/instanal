@@ -1,5 +1,5 @@
 use std::{
-    collections::BTreeSet,
+    collections::{BTreeMap, BTreeSet},
     fmt,
     path::Path,
     time::{SystemTime, UNIX_EPOCH},
@@ -10,9 +10,11 @@ use rusqlite::{Connection, OptionalExtension, params};
 use serde::{Deserialize, Serialize};
 
 use crate::{
-    archive::{Archive, ConversationInfo, Message},
+    archive::{Archive, Conversation, ConversationInfo, Message},
     metrics::{self, DashboardData, Period},
 };
+
+pub const SCHEMA_VERSION: i64 = 5;
 
 #[derive(Debug, PartialEq, Eq)]
 pub enum StoreError {
@@ -58,15 +60,6 @@ pub struct ComparisonEntry {
 }
 
 #[derive(Debug, Serialize)]
-pub struct ImportEvent {
-    pub id: i64,
-    pub imported_at: i64,
-    pub added: usize,
-    pub updated: usize,
-    pub unchanged: usize,
-}
-
-#[derive(Debug, Serialize)]
 pub struct ConversationSummary {
     #[serde(flatten)]
     pub info: ConversationInfo,
@@ -81,11 +74,19 @@ pub struct MessagePage {
     pub page_size: usize,
 }
 
+#[derive(Debug, Default, Serialize)]
+pub struct StoreStats {
+    pub conversations: usize,
+    pub messages: usize,
+    pub analyses: usize,
+}
+
 #[derive(Debug, Serialize)]
 pub struct AnalysisSummary {
     pub id: i64,
     pub kind: String,
     pub conversation_id: Option<String>,
+    pub mode: String,
     pub created_at: i64,
     pub provider: String,
     pub model: String,
@@ -100,6 +101,7 @@ pub struct AnalysisRecord {
     pub kind: String,
     pub conversation_id: Option<String>,
     pub targets: Vec<String>,
+    pub mode: String,
     pub period: String,
     pub timezone: String,
     pub granularity: String,
@@ -113,6 +115,7 @@ pub struct NewAnalysis<'a> {
     pub kind: &'a str,
     pub conversation_id: Option<&'a str>,
     pub targets: &'a [String],
+    pub mode: &'a str,
     pub period: &'a str,
     pub timezone: &'a str,
     pub granularity: &'a str,
@@ -133,10 +136,13 @@ impl Store {
         Self::initialize(Connection::open_in_memory().map_err(|_| StoreError::Database)?)
     }
     fn initialize(connection: Connection) -> Result<Self> {
+        connection
+            .busy_timeout(std::time::Duration::from_secs(5))
+            .map_err(|_| StoreError::Database)?;
         let version: i64 = connection
             .pragma_query_value(None, "user_version", |row| row.get(0))
             .map_err(|_| StoreError::Database)?;
-        if version > 3 {
+        if version > SCHEMA_VERSION {
             return Err(StoreError::UnsupportedSchema);
         }
         connection.execute_batch("PRAGMA foreign_keys=ON;
@@ -144,18 +150,17 @@ impl Store {
             CREATE TABLE IF NOT EXISTS messages (conversation_id TEXT NOT NULL REFERENCES conversations(id), id TEXT NOT NULL,
                 timestamp_ms INTEGER NOT NULL, payload TEXT NOT NULL, PRIMARY KEY(conversation_id,id));
             CREATE INDEX IF NOT EXISTS messages_time ON messages(conversation_id,timestamp_ms,id);
-            CREATE TABLE IF NOT EXISTS imports (id INTEGER PRIMARY KEY AUTOINCREMENT,
-                conversation_id TEXT NOT NULL, imported_at INTEGER NOT NULL,
-                added INTEGER NOT NULL, updated INTEGER NOT NULL, unchanged INTEGER NOT NULL);
-            CREATE INDEX IF NOT EXISTS imports_conversation ON imports(conversation_id,imported_at);
             CREATE TABLE IF NOT EXISTS analyses (id INTEGER PRIMARY KEY AUTOINCREMENT,
                 kind TEXT NOT NULL, conversation_id TEXT, targets TEXT NOT NULL,
+                mode TEXT NOT NULL DEFAULT 'detailed',
                 period TEXT NOT NULL, timezone TEXT NOT NULL, granularity TEXT NOT NULL,
                 provider TEXT NOT NULL, model TEXT NOT NULL, body TEXT NOT NULL,
                 created_at INTEGER NOT NULL);
             CREATE INDEX IF NOT EXISTS analyses_conversation ON analyses(conversation_id,created_at);
-            CREATE INDEX IF NOT EXISTS analyses_kind ON analyses(kind,created_at);
-            PRAGMA user_version=3;").map_err(|_| StoreError::Database)?;
+            CREATE INDEX IF NOT EXISTS analyses_kind ON analyses(kind,created_at);").map_err(|_| StoreError::Database)?;
+        connection
+            .execute_batch(&format!("PRAGMA user_version={SCHEMA_VERSION};"))
+            .map_err(|_| StoreError::Database)?;
         Ok(Self { connection })
     }
 
@@ -179,15 +184,8 @@ impl Store {
             conversations: selected.len(),
             ..ImportResult::default()
         };
-        let imported_at = SystemTime::now()
-            .duration_since(UNIX_EPOCH)
-            .map(|value| value.as_millis() as i64)
-            .unwrap_or_default();
         for id in selected {
             let conversation = &archive.conversations[id];
-            let mut added = 0_usize;
-            let mut updated = 0_usize;
-            let mut unchanged = 0_usize;
             let existing: Option<String> = tx
                 .query_row(
                     "SELECT payload FROM conversations WHERE id=?1",
@@ -225,28 +223,14 @@ impl Store {
                 }
                 let payload = encode(&merged)?;
                 match existing {
-                    None => {
-                        added += 1;
-                        result.added += 1;
-                    }
-                    Some(old) if old == payload => {
-                        unchanged += 1;
-                        result.unchanged += 1;
-                    }
-                    Some(_) => {
-                        updated += 1;
-                        result.updated += 1;
-                    }
+                    None => result.added += 1,
+                    Some(old) if old == payload => result.unchanged += 1,
+                    Some(_) => result.updated += 1,
                 }
                 tx.execute("INSERT INTO messages(conversation_id,id,timestamp_ms,payload) VALUES(?1,?2,?3,?4)
                     ON CONFLICT(conversation_id,id) DO UPDATE SET timestamp_ms=excluded.timestamp_ms,payload=excluded.payload",
                     params![id,message.id,merged.timestamp_ms,payload]).map_err(|_| StoreError::Database)?;
             }
-            tx.execute(
-                "INSERT INTO imports(conversation_id,imported_at,added,updated,unchanged) VALUES(?1,?2,?3,?4,?5)",
-                params![id, imported_at, added, updated, unchanged],
-            )
-            .map_err(|_| StoreError::Database)?;
         }
         tx.commit().map_err(|_| StoreError::Database)?;
         Ok(result)
@@ -382,28 +366,144 @@ impl Store {
         Ok(())
     }
 
-    pub fn import_history(&self, id: &str) -> Result<Vec<ImportEvent>> {
-        self.info(id)?;
-        let mut stmt = self
-            .connection
-            .prepare(
-                "SELECT id,imported_at,added,updated,unchanged FROM imports
-                 WHERE conversation_id=?1 ORDER BY imported_at DESC,id DESC",
-            )
-            .map_err(|_| StoreError::Database)?;
-        let rows = stmt
-            .query_map([id], |row| {
-                Ok(ImportEvent {
-                    id: row.get(0)?,
-                    imported_at: row.get(1)?,
-                    added: row.get(2)?,
-                    updated: row.get(3)?,
-                    unchanged: row.get(4)?,
+    pub fn stats(&self) -> Result<StoreStats> {
+        let count = |table: &str| -> Result<usize> {
+            self.connection
+                .query_row(&format!("SELECT COUNT(*) FROM {table}"), [], |row| {
+                    row.get(0)
                 })
+                .map_err(|_| StoreError::Database)
+        };
+        Ok(StoreStats {
+            conversations: count("conversations")?,
+            messages: count("messages")?,
+            analyses: count("analyses")?,
+        })
+    }
+
+    pub fn conversation_subject(&self, id: &str) -> Result<String> {
+        Ok(subject_for(&self.info(id)?))
+    }
+
+    pub fn comparison_subject(&self, ids: &[String]) -> Result<String> {
+        let mut labels = Vec::with_capacity(ids.len());
+        for (index, id) in ids.iter().enumerate() {
+            let letter = (b'A' + index as u8) as char;
+            labels.push(format!("{letter} — {}", display_name(&self.info(id)?)));
+        }
+        Ok(labels.join(", "))
+    }
+
+    /// Consistent snapshot of the whole database, safe while the app is open.
+    pub fn backup_to(&self, path: &Path) -> Result<()> {
+        let escaped = path.to_string_lossy().replace('\'', "''");
+        self.connection
+            .execute_batch(&format!("VACUUM INTO '{escaped}'"))
+            .map_err(|_| StoreError::Database)
+    }
+
+    /// Materialize the stored conversations in the same shape the HAR importer
+    /// uses, so a backup can be merged through the idempotent import path.
+    pub fn archive(&self) -> Result<Archive> {
+        let mut statement = self
+            .connection
+            .prepare("SELECT id,payload FROM conversations")
+            .map_err(|_| StoreError::Database)?;
+        let rows = statement
+            .query_map([], |row| {
+                Ok((row.get::<_, String>(0)?, row.get::<_, String>(1)?))
             })
             .map_err(|_| StoreError::Database)?;
-        rows.collect::<std::result::Result<Vec<_>, _>>()
-            .map_err(|_| StoreError::Database)
+        let mut conversations = BTreeMap::new();
+        for row in rows {
+            let (id, payload) = row.map_err(|_| StoreError::Database)?;
+            let info: ConversationInfo = decode(&payload)?;
+            let mut message_statement = self
+                .connection
+                .prepare("SELECT payload FROM messages WHERE conversation_id=?1")
+                .map_err(|_| StoreError::Database)?;
+            let message_rows = message_statement
+                .query_map([&id], |row| row.get::<_, String>(0))
+                .map_err(|_| StoreError::Database)?;
+            let mut messages = BTreeMap::new();
+            for message in message_rows {
+                let message: Message = decode(&message.map_err(|_| StoreError::Database)?)?;
+                messages.insert(message.id.clone(), message);
+            }
+            conversations.insert(id, Conversation { info, messages });
+        }
+        Ok(Archive {
+            conversations,
+            rejected_records: 0,
+            rejected_responses: 0,
+            duplicate_records: 0,
+        })
+    }
+
+    /// Merge another database into this one without deleting local data.
+    pub fn merge_from(&mut self, source: &Store) -> Result<ImportResult> {
+        let archive = source.archive()?;
+        let ids: Vec<String> = archive
+            .conversations
+            .iter()
+            .filter(|(_, conversation)| {
+                conversation.info.owner_id.is_some() && !conversation.messages.is_empty()
+            })
+            .map(|(id, _)| id.clone())
+            .collect();
+        let result = if ids.is_empty() {
+            ImportResult::default()
+        } else {
+            self.import(&archive, &ids)?
+        };
+        self.merge_analyses_from(source)?;
+        Ok(result)
+    }
+
+    fn merge_analyses_from(&mut self, source: &Store) -> Result<()> {
+        for summary in source.analyses(None, None)? {
+            let record = source.analysis(summary.id)?;
+            let exists: i64 = self
+                .connection
+                .query_row(
+                    "SELECT COUNT(*) FROM analyses
+                     WHERE kind=?1 AND conversation_id IS ?2 AND created_at=?3 AND body=?4",
+                    params![
+                        record.kind,
+                        record.conversation_id,
+                        record.created_at,
+                        record.body
+                    ],
+                    |row| row.get(0),
+                )
+                .map_err(|_| StoreError::Database)?;
+            if exists > 0 {
+                continue;
+            }
+            let targets =
+                serde_json::to_string(&record.targets).map_err(|_| StoreError::Database)?;
+            self.connection
+                .execute(
+                    "INSERT INTO analyses
+                        (kind, conversation_id, targets, mode, period, timezone, granularity, provider, model, body, created_at)
+                     VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11)",
+                    params![
+                        record.kind,
+                        record.conversation_id,
+                        targets,
+                        record.mode,
+                        record.period,
+                        record.timezone,
+                        record.granularity,
+                        record.provider,
+                        record.model,
+                        record.body,
+                        record.created_at
+                    ],
+                )
+                .map_err(|_| StoreError::Database)?;
+        }
+        Ok(())
     }
 
     fn info(&self, id: &str) -> Result<ConversationInfo> {
@@ -423,7 +523,9 @@ impl Store {
         if analysis.body.trim().is_empty() || analysis.body.len() > 40_000 {
             return Err(StoreError::InvalidSelection);
         }
-        if !matches!(analysis.kind, "conversation" | "comparison") {
+        if !matches!(analysis.kind, "conversation" | "comparison")
+            || !matches!(analysis.mode, "brief" | "detailed")
+        {
             return Err(StoreError::InvalidSelection);
         }
         let targets = serde_json::to_string(analysis.targets).map_err(|_| StoreError::Database)?;
@@ -433,12 +535,13 @@ impl Store {
             .unwrap_or_default();
         self.connection
             .execute(
-                "INSERT INTO analyses (kind, conversation_id, targets, period, timezone, granularity, provider, model, body, created_at)
-                 VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10)",
+                "INSERT INTO analyses (kind, conversation_id, targets, mode, period, timezone, granularity, provider, model, body, created_at)
+                 VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11)",
                 params![
                     analysis.kind,
                     analysis.conversation_id,
                     targets,
+                    analysis.mode,
                     analysis.period,
                     analysis.timezone,
                     analysis.granularity,
@@ -460,7 +563,7 @@ impl Store {
         let mut statement = self
             .connection
             .prepare(
-                "SELECT id, kind, conversation_id, created_at, provider, model, period, granularity, body
+                "SELECT id, kind, conversation_id, mode, created_at, provider, model, period, granularity, body
                  FROM analyses
                  WHERE (?1 IS NULL OR conversation_id = ?1) AND (?2 IS NULL OR kind = ?2)
                  ORDER BY created_at DESC, id DESC",
@@ -468,16 +571,17 @@ impl Store {
             .map_err(|_| StoreError::Database)?;
         let rows = statement
             .query_map(params![conversation_id, kind], |row| {
-                let body: String = row.get(8)?;
+                let body: String = row.get(9)?;
                 Ok(AnalysisSummary {
                     id: row.get(0)?,
                     kind: row.get(1)?,
                     conversation_id: row.get(2)?,
-                    created_at: row.get(3)?,
-                    provider: row.get(4)?,
-                    model: row.get(5)?,
-                    period: row.get(6)?,
-                    granularity: row.get(7)?,
+                    mode: row.get(3)?,
+                    created_at: row.get(4)?,
+                    provider: row.get(5)?,
+                    model: row.get(6)?,
+                    period: row.get(7)?,
+                    granularity: row.get(8)?,
                     characters: body.chars().count(),
                 })
             })
@@ -489,7 +593,7 @@ impl Store {
     pub fn analysis(&self, id: i64) -> Result<AnalysisRecord> {
         self.connection
             .query_row(
-                "SELECT id, kind, conversation_id, targets, period, timezone, granularity, provider, model, body, created_at
+                "SELECT id, kind, conversation_id, targets, mode, period, timezone, granularity, provider, model, body, created_at
                  FROM analyses WHERE id=?1",
                 [id],
                 |row| {
@@ -499,13 +603,14 @@ impl Store {
                         kind: row.get(1)?,
                         conversation_id: row.get(2)?,
                         targets: serde_json::from_str(&targets).unwrap_or_default(),
-                        period: row.get(4)?,
-                        timezone: row.get(5)?,
-                        granularity: row.get(6)?,
-                        provider: row.get(7)?,
-                        model: row.get(8)?,
-                        body: row.get(9)?,
-                        created_at: row.get(10)?,
+                        mode: row.get(4)?,
+                        period: row.get(5)?,
+                        timezone: row.get(6)?,
+                        granularity: row.get(7)?,
+                        provider: row.get(8)?,
+                        model: row.get(9)?,
+                        body: row.get(10)?,
+                        created_at: row.get(11)?,
                     })
                 },
             )
@@ -522,9 +627,60 @@ impl Store {
     }
 }
 
+fn display_name(info: &ConversationInfo) -> String {
+    match info
+        .username
+        .as_deref()
+        .map(str::trim)
+        .filter(|value| !value.is_empty())
+    {
+        Some(username) => format!("{} (@{username})", info.name),
+        None => info.name.clone(),
+    }
+}
+
+fn subject_for(info: &ConversationInfo) -> String {
+    if info.is_group == Some(true) {
+        return format!("Групповой чат «{}»", info.name);
+    }
+    let friend = display_name(info);
+    let owner = info
+        .owner_id
+        .as_ref()
+        .and_then(|id| info.participants.get(id))
+        .map(|name| name.trim())
+        .filter(|name| !name.is_empty() && *name != info.name);
+    match owner {
+        Some(owner) => format!("{owner} — {friend}"),
+        None => format!("Вы — {friend}"),
+    }
+}
+
 fn encode(value: &impl Serialize) -> Result<String> {
     serde_json::to_string(value).map_err(|_| StoreError::CorruptData)
 }
 fn decode<T: for<'de> Deserialize<'de>>(value: &str) -> Result<T> {
     serde_json::from_str(value).map_err(|_| StoreError::CorruptData)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn subjects_name_the_participants_deterministically() {
+        let mut info = ConversationInfo {
+            id: "chat".into(),
+            name: "Nick".into(),
+            username: Some("nickivanov8".into()),
+            owner_id: Some("me".into()),
+            is_group: Some(false),
+            participants: BTreeMap::from([("me".into(), "Гриша".into())]),
+        };
+        assert_eq!(subject_for(&info), "Гриша — Nick (@nickivanov8)");
+        info.participants.clear();
+        assert_eq!(subject_for(&info), "Вы — Nick (@nickivanov8)");
+        info.is_group = Some(true);
+        assert_eq!(subject_for(&info), "Групповой чат «Nick»");
+    }
 }

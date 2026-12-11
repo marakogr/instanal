@@ -1,12 +1,15 @@
 use instanal_core::store::{NewAnalysis, Store};
 
 fn save(store: &mut Store, conversation: Option<&str>, kind: &str, body: &str) {
-    let targets = conversation.map(|id| vec![id.to_owned()]).unwrap_or_default();
+    let targets = conversation
+        .map(|id| vec![id.to_owned()])
+        .unwrap_or_default();
     store
         .save_analysis(NewAnalysis {
             kind,
             conversation_id: conversation,
             targets: &targets,
+            mode: "detailed",
             period: r#""all""#,
             timezone: "UTC",
             granularity: r#""week""#,
@@ -25,9 +28,14 @@ fn analyses_are_saved_listed_and_deleted() {
     save(&mut store, None, "comparison", "Сравнение A и B");
     save(&mut store, Some("chat-2"), "conversation", "Чужой чат");
 
-    let chat = store.analyses(Some("chat-1"), Some("conversation")).unwrap();
+    let chat = store
+        .analyses(Some("chat-1"), Some("conversation"))
+        .unwrap();
     assert_eq!(chat.len(), 2);
-    assert!(chat.iter().all(|item| item.conversation_id.as_deref() == Some("chat-1")));
+    assert!(
+        chat.iter()
+            .all(|item| item.conversation_id.as_deref() == Some("chat-1"))
+    );
     assert!(chat[0].characters > 0);
     assert_eq!(chat[0].provider, "open_code_go");
 
@@ -38,6 +46,7 @@ fn analyses_are_saved_listed_and_deleted() {
     let record = store.analysis(chat[0].id).unwrap();
     assert!(record.body.contains("разбор"));
     assert_eq!(record.targets, vec!["chat-1".to_owned()]);
+    assert_eq!(record.mode, "detailed");
     assert_eq!(record.granularity, r#""week""#);
 
     store.delete_analysis(chat[0].id).unwrap();
@@ -55,6 +64,7 @@ fn empty_and_oversized_analyses_are_rejected() {
                 kind: "conversation",
                 conversation_id: Some("chat"),
                 targets: &targets,
+                mode: "brief",
                 period: "all",
                 timezone: "UTC",
                 granularity: "week",
@@ -70,6 +80,7 @@ fn empty_and_oversized_analyses_are_rejected() {
                 kind: "unknown",
                 conversation_id: None,
                 targets: &targets,
+                mode: "detailed",
                 period: "all",
                 timezone: "UTC",
                 granularity: "week",

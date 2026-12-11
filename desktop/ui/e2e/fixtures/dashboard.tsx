@@ -85,8 +85,6 @@ mockIPC((command, args) => {
         args!.page as number,
         args!.pageSize as number,
       );
-    case 'get_imports':
-      return [];
     case 'ai_settings':
       return aiEnabled
         ? {

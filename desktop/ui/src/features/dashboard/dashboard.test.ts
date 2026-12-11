@@ -40,15 +40,29 @@ describe('per-conversation dashboard layouts', () => {
   it('filters unknown widgets, duplicate ids and invalid entries', () => {
     expect(
       readLayouts(
-        '{"version":2,"friends":{"demo-alex":["unknown","reels.total","reels.total",null],"other":[],"bad":42}}',
+        '{"version":3,"friends":{"demo-alex":["unknown","reels.total","reels.total",null],"other":[],"bad":42}}',
       ),
     ).toEqual({ 'demo-alex': ['reels.total'], other: [] });
+  });
+  it('adds the new rhythm and peak widgets when upgrading a saved layout', () => {
+    const layouts = readLayouts(
+      '{"version":2,"friends":{"x":["reels.total"]}}',
+    );
+    expect(widgetsForFriend(layouts, 'x')).toEqual([
+      'reels.total',
+      'reactions.incoming',
+      'reels.peak_day',
+      'reels.active_days',
+      'reels.avg_day',
+      'rhythm.weekdays',
+      'rhythm.hours',
+    ]);
   });
   it('restores catalog order regardless of toggle or stored order', () => {
     expect(
       widgetsForFriend(
         readLayouts(
-          '{"version":2,"friends":{"x":["reactions.timeline","reels.total"]}}',
+          '{"version":3,"friends":{"x":["reactions.timeline","reels.total"]}}',
         ),
         'x',
       ),
@@ -59,7 +73,7 @@ describe('per-conversation dashboard layouts', () => {
   });
   it('accepts real conversation ids, not only demo ids', () => {
     expect(
-      readLayouts('{"version":2,"friends":{"9336301":["reels.total"]}}'),
+      readLayouts('{"version":3,"friends":{"9336301":["reels.total"]}}'),
     ).toEqual({
       '9336301': ['reels.total'],
     });

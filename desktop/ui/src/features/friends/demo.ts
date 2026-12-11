@@ -63,27 +63,66 @@ function dashboard(activity: Bucket[]): DashboardData {
     0,
   );
   const records = activity.reduce((sum, item) => sum + item.messages, 0);
+  const total = sent + received;
+  const peak = activity.length
+    ? activity.reduce(
+        (best, item) =>
+          item.sent + item.received > best.sent + best.received ? item : best,
+        activity[0]!,
+      )
+    : undefined;
   const stamp = (bucket: string | undefined, end: boolean) => {
     if (!bucket) return null;
     const [year, month, day] = bucket.split('-').map(Number);
     if (!year || !month) return null;
     return Date.UTC(year, month - 1, end ? (day ?? 28) : 1);
   };
+  const weekdayShare = [0.16, 0.18, 0.17, 0.19, 0.14, 0.08, 0.08];
+  const weekdayNames = ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'];
+  const hourShare = [
+    0, 0, 0, 0, 0, 0, 0.01, 0.01, 0.02, 0.05, 0.04, 0.04, 0.04, 0.04, 0.03,
+    0.03, 0.03, 0.04, 0.06, 0.08, 0.11, 0.12, 0.1, 0.06,
+  ];
   return {
     activity,
     reactions_by_me_types: reactionTypes(reactionsByMe, ['❤', '🔥', '😂']),
     reactions_by_friend_types: reactionTypes(reacted, ['❤', '😂', '😮']),
     totals: {
-      total: sent + received,
+      total,
       sent,
       received,
       reaction_rate: sent === 0 ? null : reacted / sent,
+      reaction_rate_incoming: received === 0 ? null : reactionsByMe / received,
       reactions_by_me: reactionsByMe,
       reactions_by_friend: reacted,
+      active_days: activity.length,
+      covered_days: activity.length,
+      avg_per_active_day: activity.length ? total / activity.length : null,
+      avg_per_day: activity.length ? total / activity.length : null,
     },
     records,
     text_messages: Math.round(records * 0.08),
+    text_messages_sent: Math.round(records * 0.04),
+    text_messages_received: Math.round(records * 0.04),
     system_messages: Math.round(records * 0.01),
+    peak_day: peak
+      ? {
+          date: peak.bucket.length === 7 ? `${peak.bucket}-15` : peak.bucket,
+          total: peak.sent + peak.received,
+          sent: peak.sent,
+          received: peak.received,
+        }
+      : null,
+    peak_month: null,
+    weekdays: weekdayShare.map((share, index) => ({
+      weekday: weekdayNames[index] ?? '',
+      sent: Math.round(sent * share),
+      received: Math.round(received * share),
+      reactions: Math.round((reactionsByMe + reacted) * share),
+    })),
+    hours: hourShare.map((share) => Math.round(total * share)),
+    months_without_owner_reactions: [],
+    months_without_friend_reactions: [],
     coverage: {
       first_ms: stamp(activity[0]?.bucket, false),
       last_ms: stamp(activity.at(-1)?.bucket, true),

@@ -5,7 +5,7 @@ import {
   type ComparisonWidgetId,
 } from './catalog';
 
-export const comparisonWidgetsKey = 'instanal.compare.widgets.v1';
+export const comparisonWidgetsKey = 'instanal.compare.widgets.v2';
 export const comparisonFriendsKey = 'instanal.compare.friends.v1';
 
 export function readComparisonWidgets(

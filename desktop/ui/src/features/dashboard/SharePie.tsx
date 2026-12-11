@@ -65,10 +65,6 @@ export function SharePie({
           radius: ['46%', '72%'],
           center: ['50%', '43%'],
           avoidLabelOverlap: true,
-          itemStyle: {
-            borderColor: '#0f0f0f',
-            borderWidth: 2,
-          },
           label: {
             color: theme.colorNeutralForeground2,
             fontSize: 11,

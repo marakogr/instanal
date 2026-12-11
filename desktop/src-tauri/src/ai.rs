@@ -21,23 +21,126 @@ const SETTINGS_FILE: &str = "ai-settings.json";
 const KEYRING_SERVICE: &str = "com.marakogr.instanal.ai";
 const MAX_TEXT: usize = 20_000;
 
-pub const SYSTEM_PROMPT: &str = "Ты аналитик переписки в Instagram. На вход приходят только \
-агрегированные метрики: количество отправленных и полученных Reels, реакции, записи и \
-покрытие периода. Текстов сообщений нет. Задача — дать аккуратный, полезный разбор.\n\
-Правила: отделяй наблюдения (что прямо видно в числах) от гипотез; не делай выводов о \
-психическом здоровье, намерениях, романтических чувствах или «качестве дружбы»; не \
-превращай метрики в рейтинг людей; не утверждай причинность по корреляции; явно отмечай \
-неполное покрытие истории и выбранный период; если данных мало, скажи об этом. Отвечай \
-по-русски, структурой из 4–8 коротких пунктов и одним выводом. Без медицинских или \
-диагностических формулировок.";
+#[derive(Clone, Copy, Debug, Default, Deserialize, Serialize, PartialEq, Eq)]
+#[serde(rename_all = "snake_case")]
+pub enum AnalysisMode {
+    Brief,
+    #[default]
+    Detailed,
+}
 
-pub const COMPARISON_PROMPT: &str = "Ты аналитик нескольких переписок в Instagram. На вход \
-приходят только агрегированные метрики по участникам A, B, C, D: Reels, реакции, записи, \
-покрытие. Текстов нет. Сравни паттерны общения и назови различия.\n\
-Правила: это не рейтинг людей и не оценка отношений; не делай выводов о личности, \
-психическом здоровье, намерениях или чувствах; отделяй наблюдения от гипотез; отмечай \
-разное покрытие истории, которое может объяснять различия; не утверждай причинность. \
-Ответь по-русски: 4–8 пунктов и короткий вывод.";
+impl AnalysisMode {
+    pub fn id(self) -> &'static str {
+        match self {
+            Self::Brief => "brief",
+            Self::Detailed => "detailed",
+        }
+    }
+}
+
+const BASE_PROMPT: &str = r#"Ты — аналитик цифровой переписки и рассказчик. На вход приходит JSON с агрегированными метриками одного чата в Instagram: Reels, реакции, активность по дням и месяцам, покрытие периода. Текстов сообщений, имён и содержания Reels нет. В данных `owner` — владелец аккаунта (читатель), `other` — собеседник.
+
+Читатель — участник этого чата. Он уже видел графики и хочет живой разбор: узнать знакомый ритм, улыбнуться и понять, что говорят числа.
+
+ЖЁСТКИЕ ПРАВИЛА
+1. Все числа, даты и доли бери только из JSON. Не выдумывай метрики, которых нет. Если поля нет — просто не упоминай его.
+2. Не пересказывай JSON и не выводи таблицы. Никаких описаний графиков — они уже есть в приложении.
+3. Отделяй факт от интерпретации. Факт: «за период отправлено 3775 Reels». Интерпретация: «похоже, это ежедневный ритуал». Гипотезу помечай словами «похоже», «вероятно», «возможно».
+4. Не оценивай людей, их психику, чувства, намерения и «качество дружбы». Можно описывать характер переписки: регулярная, асимметричная, тёплая по реакциям.
+5. Не превращай метрики в рейтинг «кто лучше». Асимметрия — это роли, а не ценность.
+6. Не утверждай причинность по корреляции. Учитывай, что покрытие истории может быть неполным.
+7. Любой перевод в деньги, время или «сеансы» делай только с явным допущением в той же фразе: «если считать по 30 ₽ за Reels…». Не выдавай оценку за рыночную.
+8. Проценты округляй до целых, средние — до одного знака после запятой. Даты пиши по-русски: «2 марта 2025».
+9. Если первый или последний месяц периода неполный, назови его неполным и не сравнивай с полными месяцами как с равным.
+
+ТОН
+По-русски, тепло, с лёгкой иронией, без канцелярита и пафоса. Можно обращаться к читателю на «ты». Короткие абзацы. Максимум один эмодзи на весь ответ.
+
+Если данных мало (меньше 30 Reels или меньше 14 дней покрытия), сократи ответ до 80–120 слов и прямо скажи, чего не хватает для выводов. Не начинай с приветствия и не заканчивай дисклеймером."#;
+
+const DETAILED_FORMAT: &str = r#"ФОРМАТ — 350–450 слов, ровно эти разделы:
+## Одной строкой
+Одно предложение: главная цифра периода и что она описывает.
+
+## Кто кого кормит контентом
+Один абзац: доли отправленных и полученных Reels, кто инициатор, кто отвечает. Назови асимметрию числом.
+
+## Ритм
+Один абзац: активные дни, среднее на активный день, пиковый день и месяц, будни против выходных, время суток — если эти поля есть.
+
+## Эмоциональный контур
+Один абзац: состав реакций у каждой стороны, вероятность реакции на входящие и исходящие, доля Reels без реакции, месяцы-провалы.
+
+## Что из этого следует
+3–4 пункта, каждый начинается с числа. Максимум один пункт — интерпретация, остальные — наблюдения.
+
+## Цифра на память
+1–2 предложения: одна метафора, которая объясняет объём. С допущением, если переводишь в деньги или время."#;
+
+const BRIEF_FORMAT: &str = r#"ФОРМАТ — 120–180 слов, ровно эти разделы:
+## Главное
+Одно предложение с главной цифрой периода.
+
+## Три цифры
+Ровно три пункта, каждый начинается с числа: роли, ритм, реакции.
+
+## Что запомнить
+Одно-два предложения вывода. Одна метафора допустима, без пафоса."#;
+
+pub fn system_prompt(mode: AnalysisMode) -> String {
+    let format = match mode {
+        AnalysisMode::Brief => BRIEF_FORMAT,
+        AnalysisMode::Detailed => DETAILED_FORMAT,
+    };
+    format!("{BASE_PROMPT}\n\n{format}")
+}
+
+const COMPARISON_BASE_PROMPT: &str = r#"Ты — аналитик нескольких переписок в Instagram. На вход приходит JSON с агрегированными метриками чатов A, B, C, D: Reels, реакции, активность, покрытие. Текстов и имён нет. В данных `owner` — владелец аккаунта, `other` — собеседник.
+
+Сравни не людей, а паттерны общения. Читатель уже видел графики и хочет живой разбор.
+
+ЖЁСТКИЕ ПРАВИЛА
+1. Все числа бери только из JSON, не выдумывай метрики.
+2. Не пересказывай JSON, не выводи таблицы и не описывай графики.
+3. Отделяй факт от интерпретации, гипотезу помечай словами «похоже», «вероятно».
+4. Не оценивай людей, их психику, намерения и «качество дружбы». Не рейтингуй «кто лучше».
+5. Помни, что разное покрытие истории может объяснять различия; не утверждай причинность.
+6. Любой перевод в деньги или время — только с явным допущением.
+7. Проценты округляй до целых, средние — до одного знака после запятой.
+8. Если первый или последний месяц неполный, не сравнивай его с полными как с равным.
+
+ТОН
+По-русски, тепло, с лёгкой иронией, без канцелярита. Максимум один эмодзи.
+
+Если данных мало, сократи ответ до 80–120 слов и скажи, чего не хватает. Не начинай с приветствия и не заканчивай дисклеймером."#;
+
+const COMPARISON_DETAILED_FORMAT: &str = r#"ФОРМАТ — 250–350 слов, ровно эти разделы:
+## Кто активнее
+Один абзац: объём и баланс отправленных/полученных Reels по каждому чату.
+## Ритм
+Один абзац: активные дни, среднее, пиковый день или месяц, выходные — если поля есть.
+## Реакции
+Один абзац: состав реакций и вероятность отклика на входящие и исходящие.
+## Главное различие
+Один абзац: чем паттерны отличаются сильнее всего; назови число.
+## Вывод одной фразой
+Одно предложение без оценки людей."#;
+
+const COMPARISON_BRIEF_FORMAT: &str = r#"ФОРМАТ — 100–150 слов, ровно эти разделы:
+## Главное
+Одно предложение: кто и чем выделяется.
+## Три различия
+Ровно три пункта, каждый начинается с числа.
+## Вывод одной фразой
+Одно предложение без оценки людей."#;
+
+pub fn comparison_system_prompt(mode: AnalysisMode) -> String {
+    let format = match mode {
+        AnalysisMode::Brief => COMPARISON_BRIEF_FORMAT,
+        AnalysisMode::Detailed => COMPARISON_DETAILED_FORMAT,
+    };
+    format!("{COMPARISON_BASE_PROMPT}\n\n{format}")
+}
 
 #[derive(Clone, Copy, Debug, Deserialize, Serialize, PartialEq, Eq)]
 #[serde(rename_all = "snake_case")]
@@ -61,7 +164,7 @@ enum Wire {
 enum Auth {
     Bearer,
     YandexApiKey,
-    GigaChatOAuth,
+    GigaChatToken,
 }
 
 struct ProviderSpec {
@@ -103,7 +206,7 @@ impl AiProvider {
                 base: "https://api.giga.chat/v1",
                 model: "GigaChat",
                 wire: Wire::GigaChat,
-                auth: Auth::GigaChatOAuth,
+                auth: Auth::GigaChatToken,
             },
             Self::Yandex => ProviderSpec {
                 base: "https://llm.api.cloud.yandex.net/foundationModels/v1",
@@ -242,7 +345,10 @@ fn normalize(input: &AiSettingsInput) -> Result<AiSettings, String> {
         return Err("invalid_folder".to_owned());
     }
     if let Some(folder) = folder
-        && (folder.len() > 100 || !folder.chars().all(|c| c.is_ascii_alphanumeric() || c == '-'))
+        && (folder.len() > 100
+            || !folder
+                .chars()
+                .all(|c| c.is_ascii_alphanumeric() || c == '-'))
     {
         return Err("invalid_folder".to_owned());
     }
@@ -289,10 +395,7 @@ fn drop_key(provider: AiProvider) -> Result<(), String> {
     }
 }
 
-pub fn save(
-    dir: &Path,
-    input: &AiSettingsInput,
-) -> Result<AiSettingsView, String> {
+pub fn save(dir: &Path, input: &AiSettingsInput) -> Result<AiSettingsView, String> {
     let settings = normalize(input)?;
     if let Some(key) = input.api_key.as_deref().map(str::trim) {
         store_key(settings.provider, key)?;
@@ -364,7 +467,10 @@ fn sanitize_detail(raw: &str) -> String {
         .chars()
         .map(|c| if c.is_control() { ' ' } else { c })
         .collect::<String>();
-    single.split_whitespace().collect::<Vec<_>>().join(" ")
+    single
+        .split_whitespace()
+        .collect::<Vec<_>>()
+        .join(" ")
         .chars()
         .take(240)
         .collect()
@@ -409,7 +515,13 @@ fn is_reasoning_model(model: &str) -> bool {
         || model.contains("reasoning")
 }
 
-fn openai_body(model: &str, system: &str, user: &str, provider: AiProvider) -> Value {
+fn openai_body(
+    model: &str,
+    system: &str,
+    user: &str,
+    provider: AiProvider,
+    reasoning_budget: Option<u32>,
+) -> Value {
     let reasoning = is_reasoning_model(model);
     let mut body = json!({
         "model": model,
@@ -421,15 +533,19 @@ fn openai_body(model: &str, system: &str, user: &str, provider: AiProvider) -> V
     });
     let object = body.as_object_mut().expect("json object");
     if reasoning {
-        // Reasoning tokens share the output budget; leave room for the answer
-        // and ask for a shallow reasoning pass on providers that support it.
-        object.insert("max_completion_tokens".into(), json!(4096));
+        // Reasoning tokens share the output budget; leave generous room for
+        // the answer and ask for a shallow reasoning pass where supported.
+        object.insert(
+            "max_completion_tokens".into(),
+            json!(reasoning_budget.unwrap_or(32_000)),
+        );
         if matches!(provider, AiProvider::OpenAi | AiProvider::OpenCodeGo) {
             object.insert("reasoning_effort".into(), json!("low"));
         }
     } else {
-        object.insert("temperature".into(), json!(0.3));
-        object.insert("max_tokens".into(), json!(2400));
+        object.insert("temperature".into(), json!(0.45));
+        // No max_tokens: the provider default is high enough for a full
+        // detailed answer, and an explicit low cap only causes truncation.
     }
     body
 }
@@ -442,7 +558,7 @@ fn yandex_body(model: &str, folder: &str, system: &str, user: &str) -> Value {
     };
     json!({
         "modelUri": uri,
-        "completionOptions": {"stream": false, "temperature": 0.3, "maxTokens": "2400"},
+        "completionOptions": {"stream": false, "temperature": 0.45},
         "messages": [
             {"role": "system", "text": system},
             {"role": "user", "text": user},
@@ -491,7 +607,7 @@ fn parse_yandex(value: &Value) -> Option<String> {
         .filter(|text| !text.is_empty())
 }
 
-fn gigachat_token(base: &str, key: &str) -> Result<String, String> {
+fn gigachat_token(key: &str) -> Result<String, String> {
     let oauth = reqwest::blocking::Client::builder()
         .timeout(Duration::from_secs(30))
         .build()
@@ -508,15 +624,13 @@ fn gigachat_token(base: &str, key: &str) -> Result<String, String> {
     if !response.status().is_success() {
         return Err(http_error(response.status().as_u16()));
     }
-    let value: Value = response.json().map_err(|_| "ai_invalid_response".to_owned())?;
+    let value: Value = response
+        .json()
+        .map_err(|_| "ai_invalid_response".to_owned())?;
     value["access_token"]
         .as_str()
         .map(str::to_owned)
         .ok_or_else(|| "ai_invalid_response".to_owned())
-        .map(|token| {
-            let _ = base;
-            token
-        })
 }
 
 fn send(settings: &AiSettings, system: &str, user: &str) -> Result<String, String> {
@@ -538,54 +652,77 @@ fn send(settings: &AiSettings, system: &str, user: &str) -> Result<String, Strin
             key,
         ),
         Wire::GigaChat => {
-            let token = gigachat_token(&spec.base, &key)?;
+            let token = gigachat_token(&key)?;
             (
                 format!("{}/chat/completions", spec.base),
-                openai_body(&spec.model, system, user, settings.provider),
+                openai_body(&spec.model, system, user, settings.provider, None),
                 token,
             )
         }
         Wire::OpenAi => (
             format!("{}/chat/completions", spec.base),
-            openai_body(&spec.model, system, user, settings.provider),
+            openai_body(&spec.model, system, user, settings.provider, None),
             key,
         ),
     };
-    let mut request = client.post(url).json(&body);
-    request = match spec.auth {
-        Auth::YandexApiKey => request.header("Authorization", format!("Api-Key {token}")),
-        Auth::Bearer | Auth::GigaChatOAuth => {
-            request.header("Authorization", format!("Bearer {token}"))
-        }
+    let execute = |body: &Value| -> Result<(u16, String), String> {
+        let mut request = client.post(url.clone()).json(body);
+        request = match spec.auth {
+            Auth::YandexApiKey => request.header("Authorization", format!("Api-Key {token}")),
+            Auth::Bearer | Auth::GigaChatToken => {
+                request.header("Authorization", format!("Bearer {token}"))
+            }
+        };
+        let response = request.send().map_err(|error| {
+            if error.is_timeout() {
+                "ai_timeout".to_owned()
+            } else {
+                "ai_network".to_owned()
+            }
+        })?;
+        let status = response.status().as_u16();
+        let text = response
+            .text()
+            .map_err(|_| "ai_invalid_response: тело ответа не прочитано".to_owned())?;
+        Ok((status, text))
     };
-    let response = request.send().map_err(|error| {
-        if error.is_timeout() {
-            "ai_timeout".to_owned()
-        } else {
-            "ai_network".to_owned()
-        }
-    })?;
-    let status = response.status();
-    let body = response
-        .text()
-        .map_err(|_| "ai_invalid_response: тело ответа не прочитано".to_owned())?;
-    if !status.is_success() {
-        let code = http_error(status.as_u16());
-        let detail = error_detail(&body)
-            .unwrap_or_else(|| format!("HTTP {}", status.as_u16()));
+
+    let (status, reply) = execute(&body)?;
+    if !(200..300).contains(&status) {
+        let code = http_error(status);
+        let detail = error_detail(&reply).unwrap_or_else(|| format!("HTTP {status}"));
         return Err(format!("{code}: {detail}"));
     }
-    let value: Value = serde_json::from_str(&body)
-        .map_err(|_| "ai_invalid_response: ответ не JSON".to_owned())?;
-    let text = match spec.wire {
+    let first = parse_reply(spec.wire, &reply);
+    if first == Err("ai_truncated".to_owned()) && matches!(spec.wire, Wire::OpenAi | Wire::GigaChat)
+    {
+        // One automatic retry with a much larger budget: the model may spend
+        // the whole allowance on internal reasoning before writing an answer.
+        let retry = openai_body(&spec.model, system, user, settings.provider, Some(64_000));
+        let (status, reply) = execute(&retry)?;
+        if !(200..300).contains(&status) {
+            let code = http_error(status);
+            let detail = error_detail(&reply).unwrap_or_else(|| format!("HTTP {status}"));
+            return Err(format!("{code}: {detail}"));
+        }
+        return parse_reply(spec.wire, &reply).map(|text| text.chars().take(MAX_TEXT).collect());
+    }
+    first.map(|text| text.chars().take(MAX_TEXT).collect())
+}
+
+fn parse_reply(wire: Wire, body: &str) -> Result<String, String> {
+    let value: Value =
+        serde_json::from_str(body).map_err(|_| "ai_invalid_response: ответ не JSON".to_owned())?;
+    match wire {
         Wire::Yandex => {
-            let alternative_status = value["alternatives"][0]["status"]
+            let status = value["alternatives"][0]["status"]
                 .as_str()
                 .unwrap_or("missing");
-            if alternative_status != "ALTERNATIVE_STATUS_FINAL" {
-                return Err(format!("ai_filtered: {alternative_status}"));
+            if status != "ALTERNATIVE_STATUS_FINAL" {
+                return Err(format!("ai_filtered: {status}"));
             }
             parse_yandex(&value)
+                .ok_or_else(|| format!("ai_invalid_response: {}", response_shape(&value)))
         }
         _ => {
             let finish = value["choices"][0]["finish_reason"].as_str().unwrap_or("");
@@ -597,15 +734,13 @@ fn send(settings: &AiSettings, system: &str, user: &str) -> Result<String, Strin
             if finish == "content_filter" {
                 return Err("ai_filtered: content_filter".to_owned());
             }
-            let parsed = parse_openai(&value);
-            if parsed.is_none() && finish == "length" {
-                return Err("ai_truncated: finish_reason=length".to_owned());
+            match parse_openai(&value) {
+                Some(text) => Ok(text),
+                None if finish == "length" => Err("ai_truncated".to_owned()),
+                None => Err(format!("ai_invalid_response: {}", response_shape(&value))),
             }
-            parsed
         }
     }
-    .ok_or_else(|| format!("ai_invalid_response: {}", response_shape(&value)))?;
-    Ok(text.chars().take(MAX_TEXT).collect())
 }
 
 fn reaction_types(types: &[ReactionType]) -> Value {
@@ -618,21 +753,74 @@ fn reaction_types(types: &[ReactionType]) -> Value {
 }
 
 pub fn conversation_payload(data: &DashboardData, timezone: &str) -> String {
+    let total = data.totals.total;
+    let share = |value: usize| (total > 0).then(|| value as f64 / total as f64);
+    let weekend: usize = data
+        .weekdays
+        .iter()
+        .filter(|day| matches!(day.weekday.as_str(), "Sat" | "Sun"))
+        .map(|day| day.sent + day.received)
+        .sum();
+    let weekend_share = (total > 0).then(|| weekend as f64 / total as f64);
+    let busiest_weekday = data
+        .weekdays
+        .iter()
+        .max_by_key(|day| day.sent + day.received)
+        .map(|day| day.weekday.clone());
+    let mut hour_counts: Vec<(usize, usize)> = data
+        .hours
+        .iter()
+        .copied()
+        .enumerate()
+        .filter(|(_, count)| *count > 0)
+        .collect();
+    hour_counts.sort_by(|left, right| right.1.cmp(&left.1).then(left.0.cmp(&right.0)));
+    let top_hours = hour_counts
+        .iter()
+        .take(3)
+        .map(|(hour, count)| json!({"hour": hour, "reels": count}))
+        .collect::<Vec<_>>();
     let payload = json!({
         "scope": "one conversation",
         "timezone": timezone,
-        "coverage": {"first_ms": data.coverage.first_ms, "last_ms": data.coverage.last_ms},
+        "history_coverage": {"first_ms": data.coverage.first_ms, "last_ms": data.coverage.last_ms},
         "totals": {
             "reels_total": data.totals.total,
             "sent": data.totals.sent,
             "received": data.totals.received,
-            "reaction_rate": data.totals.reaction_rate,
+            "reaction_rate_on_sent": data.totals.reaction_rate,
+            "reaction_rate_on_received": data.totals.reaction_rate_incoming,
+            "unreacted_share_on_sent": data.totals.reaction_rate.map(|rate| 1.0 - rate),
+            "unreacted_share_on_received": data.totals.reaction_rate_incoming.map(|rate| 1.0 - rate),
             "reactions_by_owner": data.totals.reactions_by_me,
             "reactions_by_other": data.totals.reactions_by_friend,
+            "active_days": data.totals.active_days,
+            "covered_days": data.totals.covered_days,
+            "avg_per_active_day": data.totals.avg_per_active_day,
+            "avg_per_day": data.totals.avg_per_day,
+        },
+        "shares": {
+            "owner": share(data.totals.sent),
+            "other": share(data.totals.received),
+        },
+        "rhythm": {
+            "weekend_share": weekend_share,
+            "busiest_weekday": busiest_weekday,
+            "top_hours": top_hours,
         },
         "records": data.records,
-        "text_messages": data.text_messages,
+        "text_messages": {
+            "total": data.text_messages,
+            "sent": data.text_messages_sent,
+            "received": data.text_messages_received,
+        },
         "system_messages": data.system_messages,
+        "peak_day": &data.peak_day,
+        "peak_month": &data.peak_month,
+        "weekdays": &data.weekdays,
+        "hours": &data.hours,
+        "months_without_owner_reactions": &data.months_without_owner_reactions,
+        "months_without_other_reactions": &data.months_without_friend_reactions,
         "activity": data.activity.iter().map(|item| json!({
             "bucket": item.bucket,
             "sent": item.sent,
@@ -652,18 +840,49 @@ pub fn comparison_payload(items: &[DashboardData], timezone: &str) -> String {
         .iter()
         .enumerate()
         .map(|(index, data)| {
+            let total = data.totals.total;
+            let share = |value: usize| (total > 0).then(|| value as f64 / total as f64);
+            let weekend: usize = data
+                .weekdays
+                .iter()
+                .filter(|day| matches!(day.weekday.as_str(), "Sat" | "Sun"))
+                .map(|day| day.sent + day.received)
+                .sum();
+            let weekend_share = (total > 0).then(|| weekend as f64 / total as f64);
+            let busiest_weekday = data
+                .weekdays
+                .iter()
+                .max_by_key(|day| day.sent + day.received)
+                .map(|day| day.weekday.clone());
             json!({
                 "participant": ((b'A' + index as u8) as char).to_string(),
-                "coverage": {"first_ms": data.coverage.first_ms, "last_ms": data.coverage.last_ms},
+                "history_coverage": {"first_ms": data.coverage.first_ms, "last_ms": data.coverage.last_ms},
                 "totals": {
                     "reels_total": data.totals.total,
                     "sent": data.totals.sent,
                     "received": data.totals.received,
-                    "reaction_rate": data.totals.reaction_rate,
+                    "reaction_rate_on_sent": data.totals.reaction_rate,
+                    "reaction_rate_on_received": data.totals.reaction_rate_incoming,
                     "reactions_by_owner": data.totals.reactions_by_me,
                     "reactions_by_other": data.totals.reactions_by_friend,
+                    "active_days": data.totals.active_days,
+                    "covered_days": data.totals.covered_days,
+                    "avg_per_active_day": data.totals.avg_per_active_day,
+                },
+                "shares": {
+                    "owner": share(data.totals.sent),
+                    "other": share(data.totals.received),
+                },
+                "rhythm": {
+                    "weekend_share": weekend_share,
+                    "busiest_weekday": busiest_weekday,
                 },
                 "records": data.records,
+                "peak_day": &data.peak_day,
+                "peak_month": &data.peak_month,
+                "weekdays": &data.weekdays,
+                "months_without_owner_reactions": &data.months_without_owner_reactions,
+                "months_without_other_reactions": &data.months_without_friend_reactions,
                 "reaction_types_by_owner": reaction_types(&data.reactions_by_me_types),
                 "reaction_types_by_other": reaction_types(&data.reactions_by_friend_types),
             })
@@ -679,11 +898,12 @@ pub fn analyze_conversation(
     dir: &Path,
     data: &DashboardData,
     timezone: &str,
+    mode: AnalysisMode,
 ) -> Result<AiAnalysis, String> {
     let settings = load_settings(dir);
     let text = send(
         &settings,
-        SYSTEM_PROMPT,
+        &system_prompt(mode),
         &conversation_payload(data, timezone),
     )?;
     Ok(AiAnalysis {
@@ -697,11 +917,12 @@ pub fn analyze_comparison(
     dir: &Path,
     items: &[DashboardData],
     timezone: &str,
+    mode: AnalysisMode,
 ) -> Result<AiAnalysis, String> {
     let settings = load_settings(dir);
     let text = send(
         &settings,
-        COMPARISON_PROMPT,
+        &comparison_system_prompt(mode),
         &comparison_payload(items, timezone),
     )?;
     Ok(AiAnalysis {
@@ -714,15 +935,23 @@ pub fn analyze_comparison(
 /// Keep `Period`/`Granularity` in the public surface for the commands module
 /// without re-exporting the whole metrics types.
 pub fn valid_request(period: Period, granularity: Granularity) -> bool {
-    period.valid() && matches!(granularity, Granularity::Day | Granularity::Week | Granularity::Month)
+    period.valid()
+        && matches!(
+            granularity,
+            Granularity::Day | Granularity::Week | Granularity::Month
+        )
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
-    use instanal_core::metrics::{ActivityMonth, Coverage, Totals};
+    use instanal_core::metrics::{
+        ActivityMonth, Coverage, PeakDay, PeakMonth, Totals, WeekdayActivity,
+    };
 
     fn sample() -> DashboardData {
+        let mut hours = vec![0; 24];
+        hours[20] = 5;
         DashboardData {
             activity: vec![ActivityMonth {
                 bucket: "2026-11-01".into(),
@@ -737,16 +966,44 @@ mod tests {
                 sent: 3,
                 received: 2,
                 reaction_rate: Some(0.5),
+                reaction_rate_incoming: Some(0.25),
                 reactions_by_me: 1,
                 reactions_by_friend: 4,
+                active_days: 1,
+                covered_days: 1,
+                avg_per_active_day: Some(5.0),
+                avg_per_day: Some(5.0),
             },
             records: 12,
             text_messages: 3,
+            text_messages_sent: 2,
+            text_messages_received: 1,
             system_messages: 1,
             coverage: Coverage {
                 first_ms: Some(1_700_000_000_000),
                 last_ms: Some(1_710_000_000_000),
             },
+            peak_day: Some(PeakDay {
+                date: "2026-11-15".into(),
+                total: 5,
+                sent: 3,
+                received: 2,
+            }),
+            peak_month: Some(PeakMonth {
+                bucket: "2026-11".into(),
+                total: 5,
+                sent: 3,
+                received: 2,
+            }),
+            weekdays: vec![WeekdayActivity {
+                weekday: "Sun".into(),
+                sent: 3,
+                received: 2,
+                reactions: 5,
+            }],
+            hours,
+            months_without_owner_reactions: vec![],
+            months_without_friend_reactions: vec!["2026-11".into()],
             reactions_by_me_types: vec![ReactionType {
                 emoji: "❤".into(),
                 count: 1,
@@ -764,8 +1021,58 @@ mod tests {
         assert!(payload.contains("\"sent\":3"));
         assert!(payload.contains("\"emoji\":\"❤\""));
         assert!(payload.contains("Europe/Moscow"));
+        assert!(payload.contains("\"peak_day\":{\"date\":\"2026-11-15\""));
+        assert!(payload.contains("\"reaction_rate_on_received\":0.25"));
+        assert!(payload.contains("\"active_days\":1"));
+        assert!(payload.contains("\"months_without_other_reactions\":[\"2026-11\"]"));
+        assert!(payload.contains("\"owner\":0.6"));
+        assert!(payload.contains("\"weekend_share\":1.0"));
+        assert!(payload.contains("\"busiest_weekday\":\"Sun\""));
+        assert!(payload.contains("\"top_hours\":[{\"hour\":20,\"reels\":5}]"));
         for forbidden in ["@", "instagram.com", "message_id", "sender"] {
             assert!(!payload.contains(forbidden), "payload leaked {forbidden}");
+        }
+    }
+
+    #[test]
+    fn portrait_prompt_has_sections_and_guardrails() {
+        let detailed = system_prompt(AnalysisMode::Detailed);
+        for section in [
+            "## Одной строкой",
+            "## Кто кого кормит контентом",
+            "## Ритм",
+            "## Эмоциональный контур",
+            "## Что из этого следует",
+            "## Цифра на память",
+        ] {
+            assert!(detailed.contains(section), "missing {section}");
+        }
+        assert!(detailed.contains("350–450"));
+        assert!(detailed.contains("Не выдумывай метрики"));
+        assert!(detailed.contains("Никаких описаний графиков"));
+
+        let brief = system_prompt(AnalysisMode::Brief);
+        for section in ["## Главное", "## Три цифры", "## Что запомнить"]
+        {
+            assert!(brief.contains(section), "missing {section}");
+        }
+        assert!(brief.contains("120–180"));
+        assert!(!brief.contains("## Кто кого кормит контентом"));
+
+        let comparison_detailed = comparison_system_prompt(AnalysisMode::Detailed);
+        for section in [
+            "## Кто активнее",
+            "## Ритм",
+            "## Реакции",
+            "## Главное различие",
+            "## Вывод одной фразой",
+        ] {
+            assert!(comparison_detailed.contains(section), "missing {section}");
+        }
+        let comparison_brief = comparison_system_prompt(AnalysisMode::Brief);
+        for section in ["## Главное", "## Три различия", "## Вывод одной фразой"]
+        {
+            assert!(comparison_brief.contains(section), "missing {section}");
         }
     }
 
@@ -784,7 +1091,7 @@ mod tests {
             "https://opencode.ai/zen/go/v1"
         );
         assert_eq!(AiProvider::Yandex.spec().wire, Wire::Yandex);
-        assert_eq!(AiProvider::GigaChat.spec().auth, Auth::GigaChatOAuth);
+        assert_eq!(AiProvider::GigaChat.spec().auth, Auth::GigaChatToken);
         assert_eq!(AiProvider::DeepSeek.spec().auth, Auth::Bearer);
     }
 
@@ -827,30 +1134,50 @@ mod tests {
             {"type": "text", "text": "Первая часть. "},
             {"type": "text", "text": "Вторая."}
         ]}}]});
-        assert_eq!(parse_openai(&value).as_deref(), Some("Первая часть. Вторая."));
+        assert_eq!(
+            parse_openai(&value).as_deref(),
+            Some("Первая часть. Вторая.")
+        );
     }
 
     #[test]
     fn reasoning_models_use_the_supported_token_cap_and_no_temperature() {
-        let body = openai_body("gpt-5-mini", "s", "u", AiProvider::OpenAi);
+        let body = openai_body("gpt-5-mini", "s", "u", AiProvider::OpenAi, None);
         assert!(body.get("max_completion_tokens").is_some());
         assert!(body.get("max_tokens").is_none());
         assert!(body.get("temperature").is_none());
         assert_eq!(body["reasoning_effort"], json!("low"));
-        let classic = openai_body("gpt-4o-mini", "s", "u", AiProvider::DeepSeek);
-        assert_eq!(classic["max_tokens"], json!(2400));
-        assert_eq!(classic["temperature"], json!(0.3));
+        assert_eq!(body["max_completion_tokens"], json!(32000));
+        let classic = openai_body("gpt-4o-mini", "s", "u", AiProvider::DeepSeek, None);
+        assert!(classic.get("max_tokens").is_none());
+        assert!(classic["temperature"].is_number());
         assert!(classic.get("reasoning_effort").is_none());
     }
 
     #[test]
+    fn truncated_empty_answer_is_detected_for_a_retry() {
+        let body = r#"{"choices":[{"finish_reason":"length","message":{"content":null}}]}"#;
+        assert_eq!(
+            parse_reply(Wire::OpenAi, body),
+            Err("ai_truncated".to_owned())
+        );
+        let retry = openai_body("gpt-5-mini", "s", "u", AiProvider::OpenAi, Some(64_000));
+        assert_eq!(retry["max_completion_tokens"], json!(64000));
+        let partial = r#"{"choices":[{"finish_reason":"stop","message":{"content":"ok"}}]}"#;
+        assert_eq!(parse_reply(Wire::OpenAi, partial), Ok("ok".to_owned()));
+    }
+
+    #[test]
     fn shape_and_error_details_are_short_and_leak_free() {
-        let shape = response_shape(&json!({"choices": [{"finish_reason": "length", "message": {"content": null}}], "id": "x"}));
+        let shape = response_shape(
+            &json!({"choices": [{"finish_reason": "length", "message": {"content": null}}], "id": "x"}),
+        );
         assert!(shape.contains("choices=1"));
         assert!(shape.contains("finish=length"));
         assert!(shape.contains("content=null"));
         assert!(shape.len() < 200);
-        let detail = error_detail(r#"{"error":{"message":"Model not found\nfor this key"}}"#).unwrap();
+        let detail =
+            error_detail(r#"{"error":{"message":"Model not found\nfor this key"}}"#).unwrap();
         assert_eq!(detail, "Model not found for this key");
         assert!(!detail.contains('\n'));
         assert_eq!(error_detail("not json"), None);

@@ -46,7 +46,10 @@ function render(lines: string[]): ReactNode[] {
     if (fence) {
       const code: string[] = [];
       index += 1;
-      while (index < lines.length && !/^```/.test((lines[index] ?? '').trim())) {
+      while (
+        index < lines.length &&
+        !/^```/.test((lines[index] ?? '').trim())
+      ) {
         code.push(lines[index] ?? '');
         index += 1;
       }
@@ -100,7 +103,9 @@ function render(lines: string[]): ReactNode[] {
         index += 1;
       }
       const content = items.map((item, itemIndex) => (
-        <li key={`li${key}-${itemIndex}`}>{inline(item, `li${key}-${itemIndex}`)}</li>
+        <li key={`li${key}-${itemIndex}`}>
+          {inline(item, `li${key}-${itemIndex}`)}
+        </li>
       ));
       blocks.push(
         ordered ? (
@@ -126,7 +131,9 @@ function render(lines: string[]): ReactNode[] {
       paragraph.push(next);
       index += 1;
     }
-    blocks.push(<p key={`b${key++}`}>{inline(paragraph.join(' '), `p${key}`)}</p>);
+    blocks.push(
+      <p key={`b${key++}`}>{inline(paragraph.join(' '), `p${key}`)}</p>,
+    );
   }
   return blocks;
 }

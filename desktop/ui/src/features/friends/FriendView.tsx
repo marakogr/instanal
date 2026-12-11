@@ -1,17 +1,20 @@
 import { useEffect, useState } from 'react';
 import { Spinner, Tab, TabList } from '@fluentui/react-components';
+import { ArrowDownload24Regular } from '@fluentui/react-icons';
 import { PeriodFilter, GranularitySelect } from '../../components/PeriodFilter';
 import { DashboardGrid } from '../dashboard/DashboardGrid';
 import type { WidgetId } from '../dashboard/catalog';
 import { ChatView } from '../messages/ChatView';
-import { ImportHistory } from '../import/ImportHistory';
-import { AnalyzeTab } from '../ai/AnalyzeTab';import {
+import { AnalyzeTab } from '../ai/AnalyzeTab';
+import {
+  isDesktop,
   native,
   type ConversationSummary,
   type DashboardData,
   type Granularity,
   type Period,
 } from '../../data/native';
+import { buildReportFileStem, buildReportHtml } from '../share/report';
 import { systemTimeZone } from '../../app/timezones';
 import { demoDashboard, demoMessagePage } from './demo';
 import { useI18n } from '../../i18n';
@@ -23,7 +26,6 @@ interface FriendViewProps {
   timezone?: string;
   granularity: Granularity;
   onGranularityChange: (granularity: Granularity) => void;
-  aiReady?: boolean;
 }
 
 function coverageLabel(
@@ -48,15 +50,13 @@ export function FriendView({
   timezone = systemTimeZone,
   granularity,
   onGranularityChange,
-  aiReady = false,
 }: FriendViewProps) {
-  const [tab, setTab] = useState<
-    'overview' | 'messages' | 'imports' | 'analysis'
-  >('overview');
+  const [tab, setTab] = useState<'overview' | 'messages' | 'analysis'>(
+    'overview',
+  );
   const [period, setPeriod] = useState<Period>('all');
   const [data, setData] = useState<DashboardData | null>(null);
   const [error, setError] = useState<string | null>(null);
-  const [aiRunToken, setAiRunToken] = useState(0);
   const { t } = useI18n();
 
   useEffect(() => {
@@ -93,6 +93,25 @@ export function FriendView({
     granularity,
   ]);
 
+  async function saveReport() {
+    if (!data) return;
+    const input = {
+      name: conversation.name,
+      data,
+      period,
+      granularity,
+      timezone,
+    };
+    try {
+      await native.saveReport(
+        `${buildReportFileStem(input)}.html`,
+        buildReportHtml(input),
+      );
+    } catch {
+      setError('Не удалось сохранить HTML-отчёт.');
+    }
+  }
+
   return (
     <article className="conversation">
       <h1 className="sr-only">{conversation.name}</h1>
@@ -105,30 +124,26 @@ export function FriendView({
             setTab(
               value === 'messages'
                 ? 'messages'
-                : value === 'imports'
-                  ? 'imports'
-                  : value === 'analysis'
-                    ? 'analysis'
-                    : 'overview',
+                : value === 'analysis'
+                  ? 'analysis'
+                  : 'overview',
             );
           }}
         >
           <Tab value="overview">{t('tabs.overview')}</Tab>
           <Tab value="messages">{t('tabs.messages')}</Tab>
-          <Tab value="imports">{t('tabs.imports')}</Tab>
           <Tab value="analysis">{t('tabs.analysis')}</Tab>
         </TabList>
         {tab === 'overview' && (
           <div className="toolbar-filters">
-            {aiReady && (
+            {data && isDesktop() && (
               <button
-                className="ui-button"
-                onClick={() => {
-                  setTab('analysis');
-                  setAiRunToken((value) => value + 1);
-                }}
+                className="ui-button ui-button--icon"
+                title="Скачать HTML-отчёт"
+                aria-label="Скачать HTML-отчёт"
+                onClick={() => void saveReport()}
               >
-                {t('ai.analyze')}
+                <ArrowDownload24Regular aria-hidden="true" />
               </button>
             )}
             <PeriodFilter
@@ -156,23 +171,17 @@ export function FriendView({
             demoMessagePage(conversation.id, page, pageSize)
           }
         />
-      ) : tab === 'imports' ? (
-        <ImportHistory
-          conversationId={conversation.id}
-          isDemo={isDemo}
-          timezone={timezone}
-        />
       ) : tab === 'analysis' ? (
         <AnalyzeTab
           kind="conversation"
           conversationId={conversation.id}
-          runToken={aiRunToken}
-          run={() =>
+          run={(mode) =>
             native.analyzeConversation(
               conversation.id,
               period,
               timezone,
               granularity,
+              mode,
             )
           }
         />

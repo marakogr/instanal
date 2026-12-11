@@ -1,5 +1,6 @@
 import { lazy, memo, Suspense } from 'react';
 import { Spinner } from '@fluentui/react-components';
+import { formatDay } from '../../data/date';
 import type { DashboardData, Granularity } from '../../data/native';
 import { sortWidgets, widgetCatalog, type WidgetId } from './catalog';
 import { bucketLabel } from './buckets';
@@ -64,6 +65,44 @@ export const DashboardGrid = memo(function DashboardGrid({
             ? '—'
             : `${Math.round(data.totals.reaction_rate * 100)}%`,
         caption: 'Ваших Reels с реакцией друга',
+      },
+    ],
+    [
+      'reactions.incoming',
+      {
+        value:
+          data.totals.reaction_rate_incoming == null
+            ? '—'
+            : `${Math.round(data.totals.reaction_rate_incoming * 100)}%`,
+        caption: 'Ваш отклик на Reels друга',
+      },
+    ],
+    [
+      'reels.peak_day',
+      {
+        value: data.peak_day?.total.toLocaleString('ru-RU') ?? '—',
+        caption: data.peak_day
+          ? `${formatDay(data.peak_day.date)} · ${data.peak_day.sent} / ${data.peak_day.received}`
+          : 'Нет данных',
+      },
+    ],
+    [
+      'reels.active_days',
+      {
+        value: data.totals.active_days?.toLocaleString('ru-RU') ?? '—',
+        caption: data.totals.covered_days
+          ? `из ${data.totals.covered_days.toLocaleString('ru-RU')} дней покрытия`
+          : 'Дней с Reels',
+      },
+    ],
+    [
+      'reels.avg_day',
+      {
+        value:
+          data.totals.avg_per_active_day == null
+            ? '—'
+            : data.totals.avg_per_active_day.toFixed(1),
+        caption: 'Reels в активный день',
       },
     ],
   ]);
@@ -167,6 +206,37 @@ export const DashboardGrid = memo(function DashboardGrid({
                   data={pie.data}
                   unit={pie.unit}
                   nameLabel={pie.nameLabel}
+                />
+              </Suspense>
+            </section>
+          );
+        }
+
+        if (id === 'rhythm.weekdays' || id === 'rhythm.hours') {
+          const hourly = id === 'rhythm.hours';
+          const labels = hourly
+            ? Array.from({ length: 24 }, (_, hour) => `${hour}:00`)
+            : ['Пн', 'Вт', 'Ср', 'Чт', 'Пт', 'Сб', 'Вс'];
+          const values = hourly
+            ? (data.hours ?? [])
+            : (data.weekdays?.map((day) => day.sent + day.received) ?? []);
+          if (values.length === 0) {
+            return (
+              <section className="chart-block" key={id}>
+                <h2>{widget.title}</h2>
+                <p className="empty-note">Нет данных за выбранный период.</p>
+              </section>
+            );
+          }
+          return (
+            <section className={`chart-block${hourly ? ' wide' : ''}`} key={id}>
+              <h2>{widget.title}</h2>
+              <Suspense fallback={<Spinner size="tiny" />}>
+                <ActivityChart
+                  title={widget.title}
+                  labels={labels}
+                  series={[{ name: 'Reels', values }]}
+                  type="bar"
                 />
               </Suspense>
             </section>
