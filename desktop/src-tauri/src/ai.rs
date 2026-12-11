@@ -405,9 +405,12 @@ fn is_reasoning_model(model: &str) -> bool {
         || model.starts_with("o4")
         || model.starts_with("gpt-5")
         || model.starts_with("gpt5")
+        || model.contains("reasoner")
+        || model.contains("reasoning")
 }
 
-fn openai_body(model: &str, system: &str, user: &str) -> Value {
+fn openai_body(model: &str, system: &str, user: &str, provider: AiProvider) -> Value {
+    let reasoning = is_reasoning_model(model);
     let mut body = json!({
         "model": model,
         "messages": [
@@ -417,12 +420,16 @@ fn openai_body(model: &str, system: &str, user: &str) -> Value {
         "stream": false,
     });
     let object = body.as_object_mut().expect("json object");
-    if is_reasoning_model(model) {
-        // Reasoning models reject a custom temperature and use the newer cap.
-        object.insert("max_completion_tokens".into(), json!(1200));
+    if reasoning {
+        // Reasoning tokens share the output budget; leave room for the answer
+        // and ask for a shallow reasoning pass on providers that support it.
+        object.insert("max_completion_tokens".into(), json!(4096));
+        if matches!(provider, AiProvider::OpenAi | AiProvider::OpenCodeGo) {
+            object.insert("reasoning_effort".into(), json!("low"));
+        }
     } else {
         object.insert("temperature".into(), json!(0.3));
-        object.insert("max_tokens".into(), json!(1200));
+        object.insert("max_tokens".into(), json!(2400));
     }
     body
 }
@@ -435,7 +442,7 @@ fn yandex_body(model: &str, folder: &str, system: &str, user: &str) -> Value {
     };
     json!({
         "modelUri": uri,
-        "completionOptions": {"stream": false, "temperature": 0.3, "maxTokens": "1200"},
+        "completionOptions": {"stream": false, "temperature": 0.3, "maxTokens": "2400"},
         "messages": [
             {"role": "system", "text": system},
             {"role": "user", "text": user},
@@ -534,13 +541,13 @@ fn send(settings: &AiSettings, system: &str, user: &str) -> Result<String, Strin
             let token = gigachat_token(&spec.base, &key)?;
             (
                 format!("{}/chat/completions", spec.base),
-                openai_body(&spec.model, system, user),
+                openai_body(&spec.model, system, user, settings.provider),
                 token,
             )
         }
         Wire::OpenAi => (
             format!("{}/chat/completions", spec.base),
-            openai_body(&spec.model, system, user),
+            openai_body(&spec.model, system, user, settings.provider),
             key,
         ),
     };
@@ -825,13 +832,15 @@ mod tests {
 
     #[test]
     fn reasoning_models_use_the_supported_token_cap_and_no_temperature() {
-        let body = openai_body("gpt-5-mini", "s", "u");
+        let body = openai_body("gpt-5-mini", "s", "u", AiProvider::OpenAi);
         assert!(body.get("max_completion_tokens").is_some());
         assert!(body.get("max_tokens").is_none());
         assert!(body.get("temperature").is_none());
-        let classic = openai_body("gpt-4o-mini", "s", "u");
-        assert_eq!(classic["max_tokens"], json!(1200));
+        assert_eq!(body["reasoning_effort"], json!("low"));
+        let classic = openai_body("gpt-4o-mini", "s", "u", AiProvider::DeepSeek);
+        assert_eq!(classic["max_tokens"], json!(2400));
         assert_eq!(classic["temperature"], json!(0.3));
+        assert!(classic.get("reasoning_effort").is_none());
     }
 
     #[test]

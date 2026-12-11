@@ -388,6 +388,63 @@
 .ai-dialog .modal-surface {
   width: min(760px, 100%);
 }
+.ai-loading {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  margin-top: 14px;
+  min-height: 24px;
+  color: #a8a8a8;
+  font-size: 13px;
+}
+.ai-loading__dots {
+  display: inline-flex;
+  gap: 4px;
+  flex-shrink: 0;
+}
+.ai-loading__dots i {
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: #0095f6;
+  animation: ai-dot 1.2s ease-in-out infinite;
+}
+.ai-loading__dots i:nth-child(2) {
+  animation-delay: 0.15s;
+}
+.ai-loading__dots i:nth-child(3) {
+  animation-delay: 0.3s;
+}
+.ai-loading__phrase {
+  animation: ai-phrase 300ms ease-out;
+}
+@keyframes ai-dot {
+  0%,
+  100% {
+    opacity: 0.25;
+    transform: translateY(0);
+  }
+  50% {
+    opacity: 1;
+    transform: translateY(-2px);
+  }
+}
+@keyframes ai-phrase {
+  from {
+    opacity: 0;
+    transform: translateY(3px);
+  }
+  to {
+    opacity: 1;
+    transform: none;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .ai-loading__dots i,
+  .ai-loading__phrase {
+    animation: none;
+  }
+}
 .period-filter__custom {
   display: flex;
   flex-wrap: wrap;
