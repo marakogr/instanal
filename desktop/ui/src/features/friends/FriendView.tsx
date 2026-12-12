@@ -101,6 +101,8 @@ export function FriendView({
       period,
       granularity,
       timezone,
+      isGroup: conversation.is_group === true,
+      widgets,
     };
     try {
       await native.saveReport(

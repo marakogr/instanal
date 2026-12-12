@@ -699,6 +699,47 @@
 }
 .conversation-toolbar .toolbar-filters {
   margin-left: auto;
+  align-items: center;
+  gap: 8px;
+}
+/* Toolbar actions stay compact and share one height (28px ≈ 40px / 1.5). */
+.conversation-toolbar .toolbar-filters > .ui-button--icon {
+  width: 28px;
+  height: 28px;
+  min-height: 28px;
+  padding: 4px;
+  border-radius: 7px;
+}
+.conversation-toolbar .toolbar-filters > .ui-button--icon svg {
+  width: 16px;
+  height: 16px;
+}
+.conversation-toolbar .toolbar-filters > .period-filter select,
+.conversation-toolbar .toolbar-filters > .granularity-select {
+  height: 28px;
+  padding: 0 10px;
+  font-size: 12px;
+  line-height: 26px;
+  border-radius: 7px;
+}
+.conversation-toolbar .toolbar-filters .period-filter__custom input,
+.conversation-toolbar .toolbar-filters .period-filter__custom .ui-button {
+  height: 28px;
+  min-height: 28px;
+  padding: 0 10px;
+  font-size: 12px;
+  border-radius: 7px;
+}
+.sidebar-footer-actions .action-menu > .ui-button.ui-button--icon {
+  width: 28px;
+  height: 28px;
+  min-height: 28px;
+  padding: 4px;
+  border-radius: 7px;
+}
+.sidebar-footer-actions .action-menu > .ui-button.ui-button--icon svg {
+  width: 16px;
+  height: 16px;
 }
 @keyframes avatar-progress-spin {
   to {

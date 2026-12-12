@@ -1,145 +1,125 @@
-import type { DashboardData, ReactionType } from '../../data/native';
-import { escapeHtml, formatNumber, RU_MONTHS } from './format';
+import type { ChartWidgetModel, PieWidgetModel } from '../dashboard/model';
+import { escapeHtml, formatNumber } from './format';
 
-const WEEKDAYS = ['Пн', 'Вт', 'Ср', 'Чт', 'Пт', 'Сб', 'Вс'];
+const COLORS = ['#3b82f6', '#ec4899', '#8b5cf6', '#f59e0b', '#10b981'];
 
-function monthBuckets(data: DashboardData) {
-  const buckets = new Map<string, { sent: number; received: number }>();
-  for (const item of data.activity) {
-    const key = item.bucket.slice(0, 7);
-    if (!/^\d{4}-\d{2}$/.test(key)) continue;
-    const current = buckets.get(key) ?? { sent: 0, received: 0 };
-    current.sent += item.sent;
-    current.received += item.received;
-    buckets.set(key, current);
-  }
-  return [...buckets.entries()]
-    .sort(([left], [right]) => left.localeCompare(right))
-    .slice(-12);
-}
-
-export function svgActivity(data: DashboardData): string {
-  const buckets = monthBuckets(data);
-  if (buckets.length === 0) {
-    return '<p class="empty">Нет данных об активности за выбранный период.</p>';
-  }
-  const width = 900;
-  const height = 280;
-  const left = 42;
-  const right = 18;
-  const top = 18;
-  const bottom = 38;
-  const plotWidth = width - left - right;
-  const plotHeight = height - top - bottom;
-  const max = Math.max(
-    1,
-    ...buckets.flatMap(([, value]) => [value.sent, value.received]),
-  );
-  const group = plotWidth / buckets.length;
-  const bar = Math.min(18, Math.max(5, group / 3));
-  const grid = [0, 1, 2, 3, 4]
+function gridLines(
+  max: number,
+  left: number,
+  right: number,
+  top: number,
+  plotHeight: number,
+): string {
+  return [0, 1, 2, 3, 4]
     .map((index) => {
       const y = top + (plotHeight * index) / 4;
       const value = Math.round((max * (4 - index)) / 4);
-      return `<line x1="${left}" x2="${width - right}" y1="${y}" y2="${y}" stroke="#e6e9f2" stroke-width="1"/><text x="${left - 8}" y="${y + 4}" text-anchor="end" class="axis">${formatNumber(value)}</text>`;
+      return `<line x1="${left}" x2="${right}" y1="${y}" y2="${y}" stroke="#e6e9f2" stroke-width="1"/><text x="${left - 8}" y="${y + 4}" text-anchor="end" class="axis">${formatNumber(value)}</text>`;
     })
     .join('');
-  const bars = buckets
-    .map(([key, value], index) => {
-      const x = left + group * index + group / 2;
-      const sentHeight = (value.sent / max) * plotHeight;
-      const receivedHeight = (value.received / max) * plotHeight;
-      const label = RU_MONTHS[Number(key.slice(5, 7)) - 1] ?? key;
-      return [
-        `<rect x="${x - bar - 1}" y="${top + plotHeight - sentHeight}" width="${bar}" height="${sentHeight}" rx="3" fill="#3b82f6"/>`,
-        `<rect x="${x + 1}" y="${top + plotHeight - receivedHeight}" width="${bar}" height="${receivedHeight}" rx="3" fill="#ec4899"/>`,
-        `<text x="${x}" y="${height - 14}" text-anchor="middle" class="axis">${escapeHtml(label)}</text>`,
-      ].join('');
-    })
-    .join('');
-  return `<svg viewBox="0 0 ${width} ${height}" role="img" aria-label="Активность по месяцам">${grid}${bars}</svg>`;
 }
 
-export function svgWeekdays(data: DashboardData): string {
-  const weekdays = data.weekdays;
-  if (!weekdays || weekdays.length === 0) {
-    return '<p class="empty">Нет разбивки по дням недели.</p>';
-  }
-  const width = 420;
-  const height = 220;
-  const left = 34;
-  const right = 10;
-  const top = 12;
-  const bottom = 30;
-  const plotWidth = width - left - right;
+function xLabel(label: string, x: number, y: number): string {
+  return `<text x="${x}" y="${y}" text-anchor="middle" class="axis">${escapeHtml(label)}</text>`;
+}
+
+export function svgChart(model: ChartWidgetModel): string {
+  if (model.labels.length === 0)
+    return '<p class="empty">Нет данных за выбранный период.</p>';
+
+  const width = model.wide ? 900 : 560;
+  const height = model.wide ? 320 : 280;
+  const left = 46;
+  const right = width - 18;
+  const top = 18;
+  const bottom = 44;
+  const plotWidth = right - left;
   const plotHeight = height - top - bottom;
-  const values = weekdays.map((item) => item.sent + item.received);
-  const max = Math.max(1, ...values);
-  const step = plotWidth / values.length;
-  const bar = Math.min(28, step * 0.55);
-  const bars = values
-    .map((value, index) => {
-      const x = left + step * index + step / 2;
-      const barHeight = (value / max) * plotHeight;
-      return [
-        `<rect x="${x - bar / 2}" y="${top + plotHeight - barHeight}" width="${bar}" height="${barHeight}" rx="3" fill="#8b5cf6"/>`,
-        `<text x="${x}" y="${height - 10}" text-anchor="middle" class="axis">${WEEKDAYS[index] ?? ''}</text>`,
-        `<text x="${x}" y="${top + plotHeight - barHeight - 5}" text-anchor="middle" class="value">${value || ''}</text>`,
-      ].join('');
-    })
-    .join('');
-  return `<svg viewBox="0 0 ${width} ${height}" role="img" aria-label="Активность по дням недели">${bars}</svg>`;
-}
-
-function reactionRows(
-  owner: ReactionType[],
-  friend: ReactionType[],
-): { emoji: string; owner: number; friend: number }[] {
-  const merged = new Map<string, { owner: number; friend: number }>();
-  const add = (items: ReactionType[], side: 'owner' | 'friend') => {
-    for (const item of items) {
-      const current = merged.get(item.emoji) ?? { owner: 0, friend: 0 };
-      current[side] += item.count;
-      merged.set(item.emoji, current);
-    }
-  };
-  add(owner, 'owner');
-  add(friend, 'friend');
-  return [...merged.entries()]
-    .map(([emoji, value]) => ({ emoji, ...value }))
-    .sort(
-      (left, right) => right.owner + right.friend - (left.owner + left.friend),
-    )
-    .slice(0, 5);
-}
-
-export function svgReactions(data: DashboardData): string {
-  const rows = reactionRows(
-    data.reactions_by_me_types,
-    data.reactions_by_friend_types,
+  const max = Math.max(
+    1,
+    ...model.series.flatMap((series) => series.values.map((value) => value)),
   );
-  if (rows.length === 0) {
-    return '<p class="empty">Реакций за выбранный период нет.</p>';
+  const stepEvery = Math.max(1, Math.ceil(model.labels.length / 12));
+  const grid = gridLines(max, left, right, top, plotHeight);
+
+  if (model.type === 'bar') {
+    const group = plotWidth / model.labels.length;
+    const bar = Math.min(22, Math.max(4, (group * 0.7) / model.series.length));
+    const bars = model.labels
+      .map((label, index) => {
+        const center = left + group * index + group / 2;
+        const labelText =
+          index % stepEvery === 0 ? xLabel(label, center, height - 14) : '';
+        const rects = model.series
+          .map((series, seriesIndex) => {
+            const value = series.values[index] ?? 0;
+            const barHeight = (value / max) * plotHeight;
+            const x =
+              center - (bar * model.series.length) / 2 + bar * seriesIndex;
+            return `<rect x="${x}" y="${top + plotHeight - barHeight}" width="${bar}" height="${barHeight}" rx="3" fill="${COLORS[seriesIndex % COLORS.length]}"/>`;
+          })
+          .join('');
+        return `${rects}${labelText}`;
+      })
+      .join('');
+    return `<svg viewBox="0 0 ${width} ${height}" role="img" aria-label="${escapeHtml(model.title)}">${grid}${bars}</svg>`;
   }
-  const width = 420;
-  const rowHeight = 34;
-  const height = rows.length * rowHeight + 24;
-  const labelWidth = 54;
-  const plotWidth = width - labelWidth - 60;
-  const max = Math.max(1, ...rows.flatMap((row) => [row.owner, row.friend]));
-  const body = rows
-    .map((row, index) => {
-      const y = 12 + index * rowHeight;
-      const ownerWidth = (row.owner / max) * plotWidth;
-      const friendWidth = (row.friend / max) * plotWidth;
-      return [
-        `<text x="0" y="${y + 12}" class="emoji">${escapeHtml(row.emoji)}</text>`,
-        `<rect x="${labelWidth}" y="${y}" width="${ownerWidth}" height="9" rx="4" fill="#3b82f6"/>`,
-        `<text x="${labelWidth + ownerWidth + 6}" y="${y + 8}" class="value">${row.owner}</text>`,
-        `<rect x="${labelWidth}" y="${y + 13}" width="${friendWidth}" height="9" rx="4" fill="#ec4899"/>`,
-        `<text x="${labelWidth + friendWidth + 6}" y="${y + 21}" class="value">${row.friend}</text>`,
-      ].join('');
+
+  const group =
+    model.labels.length > 1 ? plotWidth / (model.labels.length - 1) : 0;
+  const lines = model.series
+    .map((series, seriesIndex) => {
+      const color = COLORS[seriesIndex % COLORS.length];
+      if (model.labels.length === 1) {
+        const value = series.values[0] ?? 0;
+        const y = top + plotHeight - (value / max) * plotHeight;
+        return `<circle cx="${left + plotWidth / 2}" cy="${y}" r="4" fill="${color}"/>`;
+      }
+      const points = series.values
+        .map((value, index) => {
+          const x = left + group * index;
+          const y = top + plotHeight - (value / max) * plotHeight;
+          return `${x},${y}`;
+        })
+        .join(' ');
+      return `<polyline points="${points}" fill="none" stroke="${color}" stroke-width="2.5" stroke-linejoin="round" stroke-linecap="round"/>`;
     })
     .join('');
-  return `<svg viewBox="0 0 ${width} ${height}" role="img" aria-label="Реакции по участникам">${body}</svg>`;
+  const labels = model.labels
+    .map((label, index) =>
+      index % stepEvery === 0
+        ? xLabel(label, left + group * index, height - 14)
+        : '',
+    )
+    .join('');
+  return `<svg viewBox="0 0 ${width} ${height}" role="img" aria-label="${escapeHtml(model.title)}">${grid}${lines}${labels}</svg>`;
+}
+
+export function pieLegend(model: PieWidgetModel): string {
+  const total = model.data.reduce((sum, point) => sum + point.value, 0);
+  return model.data
+    .map((point, index) => {
+      const share = total === 0 ? 0 : Math.round((point.value / total) * 100);
+      return `<span><span class="dot" style="background:${COLORS[index % COLORS.length]}"></span>${escapeHtml(point.name)} · ${formatNumber(point.value)} (${share}%)</span>`;
+    })
+    .join('');
+}
+
+export function svgPie(model: PieWidgetModel): string {
+  const points = model.data.filter((point) => point.value > 0);
+  if (points.length === 0)
+    return '<p class="empty">Нет данных за выбранный период.</p>';
+  const total = points.reduce((sum, point) => sum + point.value, 0);
+  const radius = 68;
+  const circumference = 2 * Math.PI * radius;
+  let offset = 0;
+  const slices = points
+    .map((point, index) => {
+      const length = (point.value / total) * circumference;
+      const circle = `<circle cx="110" cy="110" r="${radius}" fill="none" stroke="${COLORS[index % COLORS.length]}" stroke-width="34" stroke-dasharray="${length} ${circumference - length}" stroke-dashoffset="${-offset}" transform="rotate(-90 110 110)"/>`;
+      offset += length;
+      return circle;
+    })
+    .join('');
+  return `<svg viewBox="0 0 220 220" role="img" aria-label="${escapeHtml(model.title)}">${slices}<text x="110" y="106" text-anchor="middle" class="pie-total">${formatNumber(total)}</text><text x="110" y="124" text-anchor="middle" class="axis">${escapeHtml(model.unit)}</text></svg>`;
 }

@@ -14,6 +14,12 @@ import { AnalysisList } from './AnalysisList';
 import { AnalysisToolbar } from './AnalysisToolbar';
 import { AiLoading } from './AiLoading';
 import { aiErrorText } from './errors';
+import {
+  analysisRunKey,
+  consumeAnalysisRun,
+  startAnalysisRun,
+  useAnalysisRun,
+} from './analysisRuns';
 import type { ExportState } from './analysis-format';
 
 interface AnalyzeTabProps {
@@ -39,9 +45,11 @@ export function AnalyzeTab({ kind, conversationId, run }: AnalyzeTabProps) {
   const [items, setItems] = useState<AnalysisSummary[]>([]);
   const [selected, setSelected] = useState<AnalysisRecord | null>(null);
   const [mode, setMode] = useState<AnalysisMode>(initialMode);
-  const [running, setRunning] = useState(false);
   const [exporting, setExporting] = useState<ExportState>(null);
   const [error, setError] = useState<string | null>(null);
+  const runKey = analysisRunKey(kind, conversationId);
+  const runState = useAnalysisRun(runKey);
+  const running = runState.status === 'running';
 
   async function refresh() {
     if (!isDesktop()) return;
@@ -57,18 +65,23 @@ export function AnalyzeTab({ kind, conversationId, run }: AnalyzeTabProps) {
   }
 
   async function generate(nextMode: AnalysisMode) {
-    setRunning(true);
     setError(null);
-    try {
-      const record = await run(nextMode);
-      setSelected(record);
-      await refresh();
-    } catch (reason) {
-      setError(aiErrorText(reason));
-    } finally {
-      setRunning(false);
-    }
+    await startAnalysisRun(runKey, nextMode, run);
+    await refresh();
   }
+
+  useEffect(() => {
+    const finished = consumeAnalysisRun(runKey);
+    if (!finished) return;
+    if (finished.status === 'done' && finished.result) {
+      setSelected(finished.result);
+      void refresh();
+    } else if (finished.status === 'error') {
+      setError(finished.error);
+    }
+    // refresh is intentionally read from this render; the run key is the trigger.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [runKey, runState]);
 
   useEffect(() => {
     setSelected(null);
@@ -129,6 +142,11 @@ export function AnalyzeTab({ kind, conversationId, run }: AnalyzeTabProps) {
     );
   }
 
+  const displayed =
+    selected ?? (runState.status === 'done' ? runState.result : null);
+  const shownError =
+    error ?? (runState.status === 'error' ? runState.error : null);
+
   return (
     <section className="analysis-panel">
       <AnalysisToolbar
@@ -137,9 +155,9 @@ export function AnalyzeTab({ kind, conversationId, run }: AnalyzeTabProps) {
         onModeChange={chooseMode}
         onGenerate={() => void generate(mode)}
       />
-      {error && (
+      {shownError && (
         <p className="form-error" role="alert">
-          {error}
+          {shownError}
         </p>
       )}
       {running ? (
@@ -147,9 +165,9 @@ export function AnalyzeTab({ kind, conversationId, run }: AnalyzeTabProps) {
           <AiLoading />
           <p className="history-note">{t('ai.note')}</p>
         </div>
-      ) : selected ? (
+      ) : displayed ? (
         <AnalysisDetails
-          record={selected}
+          record={displayed}
           exporting={exporting}
           onBack={() => setSelected(null)}
           onDownload={download}
