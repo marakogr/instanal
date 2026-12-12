@@ -57,7 +57,7 @@ export function FriendView({
   const [period, setPeriod] = useState<Period>('all');
   const [data, setData] = useState<DashboardData | null>(null);
   const [error, setError] = useState<string | null>(null);
-  const { t } = useI18n();
+  const { t, locale } = useI18n();
 
   useEffect(() => {
     let cancelled = false;
@@ -184,6 +184,7 @@ export function FriendView({
               timezone,
               granularity,
               mode,
+              locale,
             )
           }
         />

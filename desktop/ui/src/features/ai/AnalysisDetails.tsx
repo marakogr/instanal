@@ -32,14 +32,18 @@ export function AnalysisDetails({
             disabled={exporting !== null}
             onClick={() => onDownload(record.id, 'docx')}
           >
-            {isExporting(exporting, record.id, 'docx') ? 'Сохраняем…' : 'Word'}
+            {isExporting(exporting, record.id, 'docx')
+              ? t('analysis.saving')
+              : 'Word'}
           </button>
           <button
             className="ui-button"
             disabled={exporting !== null}
             onClick={() => onDownload(record.id, 'pdf')}
           >
-            {isExporting(exporting, record.id, 'pdf') ? 'Сохраняем…' : 'PDF'}
+            {isExporting(exporting, record.id, 'pdf')
+              ? t('analysis.saving')
+              : 'PDF'}
           </button>
           <button
             className="ui-button ui-button--danger"

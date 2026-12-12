@@ -95,6 +95,19 @@ pub fn system_prompt(mode: AnalysisMode) -> String {
     format!("{BASE_PROMPT}\n\n{format}")
 }
 
+fn with_language(mut prompt: String, language: &str) -> String {
+    if language == "en" {
+        prompt.push_str(
+            "\n\nLANGUAGE OVERRIDE\nWrite the entire answer in English: every heading, sentence and date. Keep the same structure, numbers and rules. If an instruction above says to answer in Russian, it described the default language only; this override wins.",
+        );
+    }
+    prompt
+}
+
+pub fn system_prompt_for(mode: AnalysisMode, language: &str) -> String {
+    with_language(system_prompt(mode), language)
+}
+
 const COMPARISON_BASE_PROMPT: &str = r#"Ты — аналитик нескольких переписок в Instagram. На вход приходит JSON с агрегированными метриками чатов A, B, C, D: Reels, реакции, активность, покрытие. Текстов и имён нет. В данных `owner` — владелец аккаунта, `other` — собеседник.
 
 Сравни не людей, а паттерны общения. Читатель уже видел графики и хочет живой разбор.
@@ -140,6 +153,10 @@ pub fn comparison_system_prompt(mode: AnalysisMode) -> String {
         AnalysisMode::Detailed => COMPARISON_DETAILED_FORMAT,
     };
     format!("{COMPARISON_BASE_PROMPT}\n\n{format}")
+}
+
+pub fn comparison_system_prompt_for(mode: AnalysisMode, language: &str) -> String {
+    with_language(comparison_system_prompt(mode), language)
 }
 
 #[derive(Clone, Copy, Debug, Deserialize, Serialize, PartialEq, Eq)]
@@ -894,16 +911,27 @@ pub fn comparison_payload(items: &[DashboardData], timezone: &str) -> String {
     )
 }
 
+#[cfg(test)]
 pub fn analyze_conversation(
     dir: &Path,
     data: &DashboardData,
     timezone: &str,
     mode: AnalysisMode,
 ) -> Result<AiAnalysis, String> {
+    analyze_conversation_for(dir, data, timezone, mode, "ru")
+}
+
+pub fn analyze_conversation_for(
+    dir: &Path,
+    data: &DashboardData,
+    timezone: &str,
+    mode: AnalysisMode,
+    language: &str,
+) -> Result<AiAnalysis, String> {
     let settings = load_settings(dir);
     let text = send(
         &settings,
-        &system_prompt(mode),
+        &system_prompt_for(mode, language),
         &conversation_payload(data, timezone),
     )?;
     Ok(AiAnalysis {
@@ -913,16 +941,17 @@ pub fn analyze_conversation(
     })
 }
 
-pub fn analyze_comparison(
+pub fn analyze_comparison_for(
     dir: &Path,
     items: &[DashboardData],
     timezone: &str,
     mode: AnalysisMode,
+    language: &str,
 ) -> Result<AiAnalysis, String> {
     let settings = load_settings(dir);
     let text = send(
         &settings,
-        &comparison_system_prompt(mode),
+        &comparison_system_prompt_for(mode, language),
         &comparison_payload(items, timezone),
     )?;
     Ok(AiAnalysis {

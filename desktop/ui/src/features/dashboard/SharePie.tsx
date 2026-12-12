@@ -5,6 +5,7 @@ import { init, use, type EChartsCoreOption } from 'echarts/core';
 import { CanvasRenderer } from 'echarts/renderers';
 import { PagedDataTable } from '../../components/PagedDataTable';
 import { ChartThemeContext, chartColors } from '../../app/theme';
+import { useI18n } from '../../i18n';
 
 use([PieChart, LegendComponent, TooltipComponent, CanvasRenderer]);
 
@@ -28,6 +29,7 @@ export function SharePie({
 }: SharePieProps) {
   const container = useRef<HTMLDivElement>(null);
   const theme = useContext(ChartThemeContext);
+  const { t } = useI18n();
   const latest = useRef(data);
   latest.current = data;
   const dataKey = data
@@ -98,7 +100,7 @@ export function SharePie({
         aria-hidden="true"
       />
       <details className="chart-data">
-        <summary>Данные диаграммы</summary>
+        <summary>{t('chart.pieData')}</summary>
         <PagedDataTable
           rows={data}
           rowKey={(row) => row.name}
@@ -113,7 +115,7 @@ export function SharePie({
             },
             {
               key: 'share',
-              label: 'Доля',
+              label: t('chart.share'),
               numeric: true,
               render: (row) =>
                 total === 0 ? '—' : `${Math.round((row.value / total) * 100)}%`,

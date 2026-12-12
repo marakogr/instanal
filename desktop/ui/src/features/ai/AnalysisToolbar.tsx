@@ -9,9 +9,12 @@ interface AnalysisToolbarProps {
   onGenerate: () => void;
 }
 
-const MODES: { id: AnalysisMode; label: string }[] = [
-  { id: 'brief', label: 'Кратко' },
-  { id: 'detailed', label: 'Подробно' },
+const MODES: {
+  id: AnalysisMode;
+  key: 'analysis.mode.brief' | 'analysis.mode.detailed';
+}[] = [
+  { id: 'brief', key: 'analysis.mode.brief' },
+  { id: 'detailed', key: 'analysis.mode.detailed' },
 ];
 
 export function AnalysisToolbar({
@@ -31,7 +34,7 @@ export function AnalysisToolbar({
             disabled={running}
             onClick={() => onModeChange(item.id)}
           >
-            {item.label}
+            {t(item.key)}
           </button>
         ))}
       </div>

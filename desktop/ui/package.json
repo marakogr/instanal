@@ -10,6 +10,7 @@
     "typecheck": "tsc --noEmit",
     "test:e2e": "playwright test",
     "demo:gif": "node scripts/record-demo.mjs",
+    "demo:gif:desktop": "node scripts/record-demo-desktop.mjs",
     "format": "prettier --write .",
     "format:check": "prettier --check ."
   },

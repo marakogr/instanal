@@ -296,6 +296,7 @@ export const native = {
     timezone: string,
     granularity: Granularity,
     mode: AnalysisMode,
+    language: string,
   ) =>
     invoke<AnalysisRecord>('analyze_conversation', {
       id,
@@ -303,6 +304,7 @@ export const native = {
       timezone,
       granularity,
       mode,
+      language,
     }),
   analyzeComparison: (
     ids: string[],
@@ -310,6 +312,7 @@ export const native = {
     timezone: string,
     granularity: Granularity,
     mode: AnalysisMode,
+    language: string,
   ) =>
     invoke<AnalysisRecord>('analyze_comparison', {
       ids,
@@ -317,6 +320,7 @@ export const native = {
       timezone,
       granularity,
       mode,
+      language,
     }),
   listAnalyses: (
     conversationId?: string | null,

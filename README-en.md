@@ -20,7 +20,7 @@
 </p>
 
 <p align="center">
-  <img src="docs/assets/demo-ru.gif" alt="Instanal demo (Russian UI): chat card, charts, period filters, comparison and the synthetic import" width="860">
+  <img src="docs/assets/demo.gif" alt="Instanal demo: chat card, charts and a real AI analysis on synthetic data" width="860">
 </p>
 
 <p align="center">
@@ -151,12 +151,14 @@ from `desktop/ui/src/features/friends/demo.ts`: two personal conversations and a
 group chat spanning a year. Import in preview mode is an emulation: invented
 chats are shown and no real file picker or browser profile is opened.
 
-The README GIF is recorded from the same preview build, so no real chats, names
-or system windows can appear in the frames.
+The README GIF is recorded from the desktop build against a separate synthetic
+library. Its last step is a real AI provider request: only aggregate metrics
+are sent, never message texts, names or identifiers. The real database, HAR
+files and browser profile are not opened during recording.
 
 ```powershell
-npm --prefix desktop/ui run dev
-npm --prefix desktop/ui run demo:gif
+npm --prefix desktop/ui run demo:gif:desktop   # English GIF from the desktop app
+npm --prefix desktop/ui run demo:gif           # preview variant with the import demo
 ```
 
 ## Architecture

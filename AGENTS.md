@@ -167,15 +167,22 @@ leave the change unimplemented and report the blocker.
 ## Demo, screenshots and GIF
 
 - Demo data is deterministic and synthetic. Extend
-  `desktop/ui/src/features/friends/demo.ts` or add a generator; never copy real
-  chats into it.
-- The preview mode (`npm --prefix desktop/ui run dev`) is the safe recording
-  surface. It has no Tauri bridge and therefore cannot read the real database.
-- The import flow in preview mode is an emulation with invented chats. It must
-  not open a real file dialog or browser profile.
+  `desktop/ui/src/features/friends/demo.ts` or the core seed example
+  (`desktop/crates/instanal-core/examples/seed_demo.rs`); never copy real chats
+  into either.
+- **Preview recordings.** `npm --prefix desktop/ui run dev` has no Tauri bridge
+  and therefore cannot read the real database. The import flow there is an
+  emulation with invented chats and never opens a real file dialog or browser
+  profile. `npm --prefix desktop/ui run demo:gif` writes the preview variant.
+- **Desktop recordings.** `npm --prefix desktop/ui run demo:gif:desktop` uses a
+  debug-only `INSTANAL_DEMO_DATA_DIR` override and a separate seeded SQLite
+  library. It must never point at the real application data folder. The AI step
+  is a real provider request, so configure the demo folder's
+  `ai-settings.json` and keep the key in the system keyring. Only aggregates
+  leave the app.
 - Recorded frames and the final GIF belong in `docs/assets/`; the README points
-  at them. Keep the recording script and the demo fixture in the repository so
-  the animation can be reproduced.
+  at them. Keep both recording scripts and the demo fixture in the repository
+  so the animation can be reproduced.
 
 ## Detailed guides
 

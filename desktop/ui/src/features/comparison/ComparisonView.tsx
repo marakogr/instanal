@@ -72,7 +72,7 @@ export function ComparisonView({
   const [error, setError] = useState<string | null>(null);
   const [mode, setMode] = useState<'overview' | 'analysis'>('overview');
   const [customizeOpen, setCustomizeOpen] = useState(false);
-  const { t } = useI18n();
+  const { t, locale } = useI18n();
 
   useEffect(() => {
     if (customizeRequest > 0) {
@@ -220,6 +220,7 @@ export function ComparisonView({
               timezone,
               granularity,
               mode,
+              locale,
             )
           }
         />

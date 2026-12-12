@@ -652,6 +652,7 @@ async fn analyze_conversation(
     timezone: String,
     granularity: Granularity,
     mode: ai::AnalysisMode,
+    language: String,
     state: State<'_, AppState>,
 ) -> Result<AnalysisRecord, String> {
     if !ai::valid_request(period, granularity) {
@@ -667,11 +668,12 @@ async fn analyze_conversation(
         let data = store
             .dashboard(&id, period, &timezone, granularity)
             .map_err(|error| error.to_string())?;
-        let analysis = ai::analyze_conversation(&dir, &data, &timezone, mode)?;
+        let analysis = ai::analyze_conversation_for(&dir, &data, &timezone, mode, &language)?;
         let subject = store
             .conversation_subject(&id)
             .map_err(|error| error.to_string())?;
-        let body = format!("**Чат:** {subject}\n\n{}", analysis.text);
+        let label = if language == "en" { "Chat" } else { "Чат" };
+        let body = format!("**{label}:** {subject}\n\n{}", analysis.text);
         store
             .save_analysis(NewAnalysis {
                 kind: "conversation",
@@ -698,6 +700,7 @@ async fn analyze_comparison(
     timezone: String,
     granularity: Granularity,
     mode: ai::AnalysisMode,
+    language: String,
     state: State<'_, AppState>,
 ) -> Result<AnalysisRecord, String> {
     if !(2..=4).contains(&ids.len()) || !ai::valid_request(period, granularity) {
@@ -718,11 +721,12 @@ async fn analyze_comparison(
                     .map_err(|error| error.to_string())?,
             );
         }
-        let analysis = ai::analyze_comparison(&dir, &dashboards, &timezone, mode)?;
+        let analysis = ai::analyze_comparison_for(&dir, &dashboards, &timezone, mode, &language)?;
         let subject = store
             .comparison_subject(&ids)
             .map_err(|error| error.to_string())?;
-        let body = format!("**Сравнение:** {subject}\n\n{}", analysis.text);
+        let label = if language == "en" { "Comparison" } else { "Сравнение" };
+        let body = format!("**{label}:** {subject}\n\n{}", analysis.text);
         store
             .save_analysis(NewAnalysis {
                 kind: "comparison",
@@ -959,12 +963,25 @@ mod real_analysis_tests {
     }
 }
 
+fn demo_data_dir() -> Option<PathBuf> {
+    // Debug builds can run against an isolated synthetic library for the README
+    // recording. Release builds always use the real application data folder.
+    if cfg!(debug_assertions) {
+        std::env::var_os("INSTANAL_DEMO_DATA_DIR").map(PathBuf::from)
+    } else {
+        None
+    }
+}
+
 fn main() {
     tauri::Builder::default()
         .plugin(tauri_plugin_dialog::init())
         .plugin(tauri_plugin_opener::init())
         .setup(|app| {
-            let directory = app.path().app_data_dir()?;
+            let directory = match demo_data_dir() {
+                Some(path) => path,
+                None => app.path().app_data_dir()?,
+            };
             std::fs::create_dir_all(&directory)?;
             let database = directory.join("instanal.sqlite");
             Store::open(&database)?;

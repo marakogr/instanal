@@ -9,6 +9,7 @@ import { init, use, type EChartsCoreOption } from 'echarts/core';
 import { CanvasRenderer } from 'echarts/renderers';
 import { PagedDataTable } from '../../components/PagedDataTable';
 import { ChartThemeContext, chartColors } from '../../app/theme';
+import { useI18n } from '../../i18n';
 
 use([
   BarChart,
@@ -39,6 +40,7 @@ export function ActivityChart({
 }: ActivityChartProps) {
   const container = useRef<HTMLDivElement>(null);
   const theme = useContext(ChartThemeContext);
+  const { t } = useI18n();
   const latest = useRef({ labels, series });
   latest.current = { labels, series };
   // Re-render the chart only when its content changes, not on unrelated app
@@ -115,7 +117,7 @@ export function ActivityChart({
     <>
       <div className="activity-chart" ref={container} aria-hidden="true" />
       <details className="chart-data">
-        <summary>Данные графика</summary>
+        <summary>{t('chart.data')}</summary>
         <PagedDataTable
           rows={rows}
           rowKey={(row) => row.id}
@@ -123,7 +125,7 @@ export function ActivityChart({
           columns={[
             {
               key: 'label',
-              label: 'Период',
+              label: t('chart.period'),
               render: (row) => row.label,
             },
             ...series.map((item, index) => ({

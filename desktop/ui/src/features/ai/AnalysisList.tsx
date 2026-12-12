@@ -26,7 +26,7 @@ export function AnalysisList({
   onDownload,
   onRemove,
 }: AnalysisListProps) {
-  const { t } = useI18n();
+  const { t, locale } = useI18n();
   if (items.length === 0) {
     return (
       <div className="analysis-list">
@@ -41,7 +41,7 @@ export function AnalysisList({
         <thead>
           <tr>
             <th scope="col">{t('analysis.date')}</th>
-            <th scope="col">Режим</th>
+            <th scope="col">{t('analysis.mode')}</th>
             <th scope="col">{t('analysis.provider')}</th>
             <th scope="col">{t('analysis.period')}</th>
             <th scope="col" className="numeric">
@@ -62,10 +62,10 @@ export function AnalysisList({
                     className="analysis-open"
                     onClick={() => onOpen(item.id)}
                   >
-                    {formatDate(item.created_at)}
+                    {formatDate(item.created_at, locale)}
                   </button>
                 </td>
-                <td>{modeLabel(item.mode)}</td>
+                <td>{modeLabel(item.mode, locale)}</td>
                 <td>
                   {item.provider} · {item.model}
                 </td>

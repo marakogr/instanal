@@ -2,12 +2,13 @@ import type { ExportFormat } from '../../data/native';
 
 export type ExportState = { id: number; format: ExportFormat } | null;
 
-export function modeLabel(mode: string): string {
-  return mode === 'brief' ? 'кратко' : 'подробно';
+export function modeLabel(mode: string, locale = 'ru'): string {
+  if (locale === 'ru') return mode === 'brief' ? 'кратко' : 'подробно';
+  return mode === 'brief' ? 'brief' : 'detailed';
 }
 
-export function formatDate(value: number): string {
-  return new Intl.DateTimeFormat('ru-RU', {
+export function formatDate(value: number, locale = 'ru-RU'): string {
+  return new Intl.DateTimeFormat(locale, {
     day: '2-digit',
     month: 'short',
     year: 'numeric',
