@@ -207,6 +207,15 @@ export interface AiAnalysis {
   text: string;
 }
 
+export interface UpdateStatus {
+  current_version: string;
+  configured: boolean;
+  auto_check: boolean;
+  available_version: string | null;
+  notes: string | null;
+  last_error: string | null;
+}
+
 export type AnalysisMode = 'brief' | 'detailed';
 export type ExportFormat = 'docx' | 'pdf';
 
@@ -290,6 +299,11 @@ export const native = {
   saveAiSettings: (input: AiSettingsInput) =>
     invoke<AiSettingsView>('save_ai_settings', { input }),
   clearAiSettings: () => invoke<void>('clear_ai_settings'),
+  updateStatus: () => invoke<UpdateStatus>('update_status'),
+  checkUpdates: () => invoke<UpdateStatus>('update_check'),
+  installUpdate: () => invoke<UpdateStatus>('update_install'),
+  setUpdateAutoCheck: (enabled: boolean) =>
+    invoke<UpdateStatus>('set_update_auto_check', { enabled }),
   analyzeConversation: (
     id: string,
     period: Period,

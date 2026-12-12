@@ -7,6 +7,7 @@ import {
   native,
   type AiProvider,
   type AiSettingsView,
+  type UpdateStatus,
 } from '../../data/native';
 import { LOCALES, useI18n } from '../../i18n';
 
@@ -93,6 +94,30 @@ function aiErrorText(code: unknown): string {
   }
 }
 
+type UpdateErrorKey =
+  | 'settings.updates.error.notConfigured'
+  | 'settings.updates.error.check'
+  | 'settings.updates.error.install'
+  | 'settings.updates.error.prefs'
+  | 'settings.updates.error.generic';
+
+function updateErrorKey(code: unknown): UpdateErrorKey {
+  const value = String(code);
+  if (value.startsWith('update_not_configured')) {
+    return 'settings.updates.error.notConfigured';
+  }
+  switch (value) {
+    case 'update_check_failed':
+      return 'settings.updates.error.check';
+    case 'update_install_failed':
+      return 'settings.updates.error.install';
+    case 'update_prefs_failed':
+      return 'settings.updates.error.prefs';
+    default:
+      return 'settings.updates.error.generic';
+  }
+}
+
 export function SettingsDialog({
   open,
   onClose,
@@ -120,6 +145,15 @@ export function SettingsDialog({
   const [error, setError] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
   const [dataNotice, setDataNotice] = useState<string | null>(null);
+  const [update, setUpdate] = useState<UpdateStatus | null>(null);
+  const [updateBusy, setUpdateBusy] = useState(false);
+  const [updateAction, setUpdateAction] = useState<
+    'checking' | 'installing' | null
+  >(null);
+  const [updateError, setUpdateError] = useState<UpdateErrorKey | null>(null);
+  const [updateNotice, setUpdateNotice] = useState<
+    'upToDate' | 'installed' | null
+  >(null);
   const { locale, setLocale, t } = useI18n();
 
   useEffect(() => {
@@ -148,6 +182,28 @@ export function SettingsDialog({
       cancelled = true;
     };
   }, [open, onAiChanged]);
+
+  // `update_status` is local: it reports the version and whether the build has
+  // a release feed, and never contacts the update server. The automatic result
+  // from startup is included, so an available release is visible immediately.
+  useEffect(() => {
+    if (!open) return;
+    setUpdateError(null);
+    setUpdateNotice(null);
+    if (!isDesktop()) return;
+    let cancelled = false;
+    native
+      .updateStatus()
+      .then((status) => {
+        if (!cancelled) setUpdate(status);
+      })
+      .catch(() => {
+        if (!cancelled) setUpdate(null);
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [open]);
 
   function chooseProvider(next: AiProvider) {
     setProvider(next);
@@ -254,12 +310,67 @@ export function SettingsDialog({
     }
   }
 
+  async function changeAutoCheck(enabled: boolean) {
+    setUpdateError(null);
+    setUpdateNotice(null);
+    try {
+      setUpdate(await native.setUpdateAutoCheck(enabled));
+    } catch (reason) {
+      setUpdateError(updateErrorKey(reason));
+    }
+  }
+
+  async function checkUpdates() {
+    setUpdateBusy(true);
+    setUpdateAction('checking');
+    setUpdateError(null);
+    setUpdateNotice(null);
+    try {
+      const status = await native.checkUpdates();
+      setUpdate(status);
+      if (!status.available_version) setUpdateNotice('upToDate');
+    } catch (reason) {
+      setUpdateError(updateErrorKey(reason));
+    } finally {
+      setUpdateBusy(false);
+      setUpdateAction(null);
+    }
+  }
+
+  async function installUpdate() {
+    setUpdateBusy(true);
+    setUpdateAction('installing');
+    setUpdateError(null);
+    setUpdateNotice(null);
+    try {
+      const status = await native.installUpdate();
+      if (status.available_version) {
+        // The version in `status` is now on disk; do not offer it again.
+        setUpdate({
+          ...status,
+          available_version: null,
+          notes: null,
+          last_error: null,
+        });
+        setUpdateNotice('installed');
+      } else {
+        setUpdate(status);
+        setUpdateNotice('upToDate');
+      }
+    } catch (reason) {
+      setUpdateError(updateErrorKey(reason));
+    } finally {
+      setUpdateBusy(false);
+      setUpdateAction(null);
+    }
+  }
+
   return (
     <Modal
       open={open}
       title="Настройки"
       className="history-wizard settings-dialog"
-      canClose={!busy && !dataBusy}
+      canClose={!busy && !dataBusy && !updateBusy}
       onClose={onClose}
       actions={
         <button
@@ -442,6 +553,89 @@ export function SettingsDialog({
           </>
         )}
       </section>
+
+      <section className="ai-settings" aria-label={t('settings.updates.title')}>
+        <h3>{t('settings.updates.title')}</h3>
+        {update && (
+          <p className="history-note">
+            {t('settings.updates.currentVersion', {
+              version: update.current_version,
+            })}
+          </p>
+        )}
+        {!isDesktop() ? (
+          <p className="history-note">{t('settings.updates.desktopOnly')}</p>
+        ) : !update ? (
+          <p className="history-note">{t('settings.updates.error.generic')}</p>
+        ) : !update.configured ? (
+          <p className="history-note">{t('settings.updates.notConfigured')}</p>
+        ) : (
+          <>
+            <label className="widget-option settings-toggle">
+              <input
+                type="checkbox"
+                checked={update.auto_check}
+                disabled={updateBusy}
+                onChange={(event) => void changeAutoCheck(event.target.checked)}
+              />
+              {t('settings.updates.autoCheck')}
+            </label>
+            <p className="history-note">
+              {t('settings.updates.autoCheckHint')}
+            </p>
+            <div className="settings-actions">
+              <button
+                className="ui-button ui-button--primary"
+                disabled={busy || updateBusy}
+                onClick={() => void checkUpdates()}
+              >
+                {updateAction === 'checking'
+                  ? t('settings.updates.checking')
+                  : t('settings.updates.check')}
+              </button>
+              {update.available_version && (
+                <button
+                  className="ui-button"
+                  disabled={busy || updateBusy}
+                  onClick={() => void installUpdate()}
+                >
+                  {updateAction === 'installing'
+                    ? t('settings.updates.installing')
+                    : t('settings.updates.install')}
+                </button>
+              )}
+            </div>
+            {update.available_version && (
+              <p className="history-note" role="status">
+                {t('settings.updates.available', {
+                  version: update.available_version,
+                })}
+              </p>
+            )}
+            {updateNotice === 'upToDate' && (
+              <p className="history-note" role="status">
+                {t('settings.updates.upToDate')}
+              </p>
+            )}
+            {updateNotice === 'installed' && (
+              <p className="history-note" role="status">
+                {t('settings.updates.installed')}
+              </p>
+            )}
+            {updateError && (
+              <p className="form-error" role="alert">
+                {t(updateError)}
+              </p>
+            )}
+            {!updateError && update.last_error && (
+              <p className="history-note">
+                {t('settings.updates.lastCheckFailed')}
+              </p>
+            )}
+          </>
+        )}
+      </section>
+
       {error && (
         <p className="form-error" role="alert">
           {error}

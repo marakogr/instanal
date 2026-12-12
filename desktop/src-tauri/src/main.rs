@@ -27,6 +27,7 @@ use tauri_plugin_dialog::DialogExt;
 mod backup;
 mod export;
 mod report;
+mod updates;
 
 struct AppState {
     database: PathBuf,
@@ -1005,6 +1006,7 @@ fn main() {
     tauri::Builder::default()
         .plugin(tauri_plugin_dialog::init())
         .plugin(tauri_plugin_opener::init())
+        .plugin(tauri_plugin_updater::Builder::new().build())
         .setup(|app| {
             let directory = match demo_data_dir() {
                 Some(path) => path,
@@ -1013,12 +1015,14 @@ fn main() {
             std::fs::create_dir_all(&directory)?;
             let database = directory.join("instanal.sqlite");
             Store::open(&database)?;
+            app.manage(updates::UpdateState::load(&directory));
             app.manage(AppState {
                 database,
                 data_dir: directory,
                 pending: Arc::new(Mutex::new(None)),
                 collect_stop: Arc::new(Mutex::new(None)),
             });
+            updates::spawn_auto_check(app.handle().clone());
             Ok(())
         })
         .invoke_handler(tauri::generate_handler![
@@ -1045,7 +1049,11 @@ fn main() {
             create_backup,
             restore_backup,
             save_report,
-            delete_analysis
+            delete_analysis,
+            updates::update_status,
+            updates::update_check,
+            updates::update_install,
+            updates::set_update_auto_check
         ])
         .run(tauri::generate_context!())
         .expect("Instanal could not start");

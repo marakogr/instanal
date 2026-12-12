@@ -35,7 +35,9 @@ jobs:
             sums: SHA256SUMS-windows-x64.txt
           - platform: macos-latest
             target: aarch64-apple-darwin
-            bundles: dmg
+            # `app` is required for the updater archive (`*.app.tar.gz` and its
+            # `.sig`); the `dmg` is the user-facing installer.
+            bundles: app,dmg
             sums: SHA256SUMS-macos-arm64.txt
     runs-on: ${{ matrix.platform }}
     steps:
@@ -79,10 +81,33 @@ jobs:
             throw "tag $tag does not match tauri.conf.json version $version"
           }
 
+      # A release that shipped a placeholder endpoint would produce a
+      # `latest.json` nobody can reach, so fail before the build starts.
+      - name: Check that the updater is configured
+        shell: pwsh
+        env:
+          TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
+        run: |
+          $config = Get-Content 'desktop/src-tauri/tauri.conf.json' -Raw | ConvertFrom-Json
+          $updater = $config.plugins.updater
+          $endpoint = @($updater.endpoints) | Where-Object { -not [string]::IsNullOrWhiteSpace($_) } | Select-Object -First 1
+          if (-not $endpoint -or $endpoint -match 'REPLACE_WITH' -or -not $endpoint.StartsWith('https://')) {
+            throw 'tauri.conf.json has no real https updater endpoint'
+          }
+          if ([string]::IsNullOrWhiteSpace($updater.pubkey) -or $updater.pubkey -match 'REPLACE_WITH') {
+            throw 'tauri.conf.json has no real updater public key'
+          }
+          if ([string]::IsNullOrWhiteSpace($env:TAURI_SIGNING_PRIVATE_KEY)) {
+            throw 'TAURI_SIGNING_PRIVATE_KEY is not configured: updater artifacts cannot be signed'
+          }
+          Write-Host "Updater channel is configured for version $($config.version)."
+
       - name: Build and upload the draft release
         uses: tauri-apps/tauri-action@v0.6.2
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
+          TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD }}
         with:
           projectPath: desktop
           tauriScript: npx --prefix ui tauri
@@ -91,6 +116,9 @@ jobs:
           releaseDraft: true
           prerelease: false
           generateReleaseNotes: true
+          # The installed app reads latest.json from the release assets.
+          includeUpdaterJson: true
+          updaterJsonPreferNsis: true
           releaseBody: |
             ### Установка
 
@@ -114,6 +142,7 @@ jobs:
             компьютер.
           args: >-
             --target ${{ matrix.target }} --bundles ${{ matrix.bundles }}
+            --config src-tauri/tauri.release.conf.json
 
       - name: Generate Windows checksums and upload them
         if: matrix.platform == 'windows-latest'

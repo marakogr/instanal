@@ -141,6 +141,9 @@ local database without touching the export file.
 - The repository contains no real exports or real conversations. Tests, demos,
   screenshots and GIFs use synthetic data.
 - No telemetry and no account are required.
+- The update check contacts GitHub Releases once at startup (it can be turned off
+  in settings) and sends only the current app version; conversations, names and
+  identifiers are not sent.
 - AI analysis is off until you configure a provider and enable it. Only
   aggregate metrics for the selected period leave the app; message texts,
   names, usernames and identifiers do not.

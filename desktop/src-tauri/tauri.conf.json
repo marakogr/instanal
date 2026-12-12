@@ -16,6 +16,14 @@
       "devCsp": "default-src 'self'; script-src 'self' 'unsafe-eval'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; connect-src ipc: http://ipc.localhost http://127.0.0.1:1420 ws://127.0.0.1:1420; object-src 'none'; frame-src 'none'"
     }
   },
+  "plugins": {
+    "updater": {
+      "endpoints": [
+        "https://github.com/marakogr/instanal/releases/latest/download/latest.json"
+      ],
+      "pubkey": "dW50cnVzdGVkIGNvbW1lbnQ6IG1pbmlzaWduIHB1YmxpYyBrZXk6IDU4OTU1MTdGQzgyRDExNTIKUldSU0VTM0lmMUdWV0FoRkMzUnVIeUMyRC9LZG5OSzJYOUdabHExRGQyYzQ4WVRRMEZWZFhsSUgK"
+    }
+  },
   "bundle": {
     "active": true,
     "targets": "all",
