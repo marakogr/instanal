@@ -87,10 +87,17 @@ tool: it reads only the export you choose and cannot open someone else's account
 show “Windows protected your PC”: **More info → Run anyway**.
 
 **macOS 11+, Apple Silicon.** Download `Instanal_<version>_aarch64.dmg` and
-verify it against `SHA256SUMS-macos-arm64.txt`. The build is not signed or
-notarized; if Gatekeeper blocks the first launch, open **System Settings →
-Privacy & Security → Open Anyway**. Intel Macs are not part of the current
-releases.
+verify it against `SHA256SUMS-macos-arm64.txt`. The build is ad-hoc signed but
+not notarized, so Gatekeeper shows “developer cannot be verified”: open
+**System Settings → Privacy & Security → Open Anyway**. If macOS says the app is
+damaged, clear the quarantine flag:
+
+```bash
+xattr -dr com.apple.quarantine /Applications/Instanal.app
+open /Applications/Instanal.app
+```
+
+Intel Macs are not part of the current releases.
 
 ```bash
 shasum -a 256 -c SHA256SUMS-macos-arm64.txt

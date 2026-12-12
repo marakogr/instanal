@@ -91,9 +91,17 @@ Instanal полезен, если вы хотите разобраться в с
 может показать «Windows protected your PC»: **More info → Run anyway**.
 
 **macOS 11+, Apple Silicon.** Скачайте `Instanal_<version>_aarch64.dmg` и
-сверьте его с `SHA256SUMS-macos-arm64.txt`. Сборка не подписана и не
-нотаризована; если Gatekeeper блокирует запуск, откройте **System Settings →
-Privacy & Security → Open Anyway**. Intel Mac в текущие релизы не входит.
+сверьте его с `SHA256SUMS-macos-arm64.txt`. Сборка подписана ad-hoc, но не
+нотаризована; Gatekeeper покажет «developer cannot be verified» — откройте
+**System Settings → Privacy & Security → Open Anyway**. Если macOS пишет
+«приложение повреждено», снимите карантин:
+
+```bash
+xattr -dr com.apple.quarantine /Applications/Instanal.app
+open /Applications/Instanal.app
+```
+
+Intel Mac в текущие релизы не входит.
 
 ```bash
 shasum -a 256 -c SHA256SUMS-macos-arm64.txt

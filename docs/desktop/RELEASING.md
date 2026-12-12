@@ -5,8 +5,12 @@
 - **Windows x64:** NSIS-установщик `Instanal_<version>_x64-setup.exe`.
 - **macOS 11+, Apple Silicon:** `Instanal_<version>_aarch64.dmg`.
 - Intel Mac пока не входит в релиз.
-- Сборки не подписаны: Windows SmartScreen и macOS Gatekeeper предупредят
-  при первом запуске. Это ожидаемо.
+- Сборки не подписаны сертификатом: Windows SmartScreen предупредит при первом
+  запуске. macOS-сборка подписана ad-hoc (`signingIdentity: "-"`), поэтому
+  Gatekeeper покажет «developer cannot be verified» и предложит
+  **Privacy & Security → Open Anyway**. Если macOS пишет «damaged», снимите
+  карантин с установленного приложения:
+  `xattr -dr com.apple.quarantine /Applications/Instanal.app`.
 
 Workflow: `.github/workflows/release.yml`. Он запускается по тегу `v*`,
 прогоняет Rust/UI-тесты и создаёт **черновик** GitHub Release с установщиками
