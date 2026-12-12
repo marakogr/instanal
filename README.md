@@ -1,140 +1,205 @@
-[![en](https://img.shields.io/badge/lang-en-red.svg)](https://github.com/marakogr/instanal/blob/master/README-en.md)
+# Instanal
 
+<p align="center">
+  <strong>Локальная аналитика чатов Instagram.</strong><br>
+  Reels, реакции, сообщения и сравнение переписок — на вашем компьютере,
+  без сервера, аккаунтов и облака.
+</p>
 
-# 📊 InstAnal — Анализ чатов Instagram
+<p align="center">
+  <a href="README-en.md">English</a> ·
+  <a href="#возможности">Возможности</a> ·
+  <a href="#установка">Установка</a> ·
+  <a href="#приватность">Приватность</a> ·
+  <a href="#демо">Демо</a> ·
+  <a href="#разработка">Разработка</a>
+</p>
 
-> **Desktop-пересборка:** новое Rust-ядро и React/Fluent UI preview находятся в
-> [`desktop/`](desktop/README.md). [Этапы](docs/desktop/ROADMAP.md) ·
-> [Карточка друга и дашборды](docs/desktop/DASHBOARDS.md) ·
-> [Frontend](docs/desktop/FRONTEND.md) ·
-> [Установщики и релиз](docs/desktop/RELEASING.md).
-> Описание ниже относится к исходному Java/Superset-прототипу.
+<p align="center">
+  <a href="https://github.com/marakogr/instanal/releases/latest"><img src="https://img.shields.io/badge/Download-Windows%20installer-2ea44f?style=for-the-badge&amp;logo=windows" alt="Скачать установщик для Windows"></a>
+</p>
 
-**InstAnal** — приложение для анализа чатов Instagram с построением интерактивных дашбордов в **Apache Superset**.
+<p align="center">
+  <img src="docs/assets/demo-ru.gif" alt="Instanal: демонстрация карточки чата, графиков, периода и сравнения на синтетических данных" width="860">
+</p>
 
-Проект предназначен для извлечения данных чатов, их нормализации, расчёта метрик и визуального анализа активности общения.
+<p align="center">
+  <a href="LICENSE"><img src="https://img.shields.io/badge/license-MIT-blue.svg" alt="Лицензия: MIT"></a>
+  <a href="https://github.com/marakogr/instanal/releases"><img src="https://img.shields.io/github/v/release/marakogr/instanal?include_prereleases&amp;label=release" alt="Последний релиз"></a>
+  <img src="https://img.shields.io/badge/platforms-Windows%20%7C%20macOS%20(Apple%20Silicon)-lightgrey.svg" alt="Платформы: Windows и macOS Apple Silicon">
+  <img src="https://img.shields.io/badge/built%20with-Tauri%202-24C8DB.svg" alt="Сделано на Tauri 2">
+  <img src="https://img.shields.io/badge/status-early%20preview-yellow.svg" alt="Статус: ранний предпросмотр">
+</p>
 
----
+> **Ранний предпросмотр.** Приложение работает и покрыто тестами, но интерфейс и
+> формат локальной базы ещё могут меняться между релизами. Перед обновлением
+> делайте резервную копию.
 
-## 🚀 Возможности
+Instanal разбирает выгрузку чата Instagram (HAR/JSON) в локальную SQLite-базу
+и показывает карточку разговора: сколько Reels отправлено и получено, кто
+ставит реакции, как меняется активность по дням, неделям и месяцам, что
+происходит в конкретный день. Два-четыре чата можно открыть рядом и сравнить
+на одном периоде. Всё считается на компьютере; в интернет приложение выходит
+только за необязательным ИИ-анализом.
 
-- 📥 Импорт истории чатов Instagram (JSON)
-- 🧮 Подсчёт активности, рейтингов и метрик общения
-- 📊 Конструктор дашбордов в Apache Superset с уже настроенными диаграммами
-- 🐳 Полностью контейнеризованный запуск через Docker
-- 📈 Готовая база данных PostgreSQL для аналитики
+## Зачем Instanal
 
----
+- **Локально.** Нет бэкенда, подписки и телеметрии. База — один файл SQLite,
+  выгрузка — ваш HAR. Приложение работает без Docker, PostgreSQL и Superset.
+- **Понятные метрики.** Отправленные и полученные Reels, отклик на ваши и
+  входящие Reels, баланс отправок, распределение реакций по типам, активные
+  дни, пиковый день.
+- **Один период для всех графиков.** «Месяц», «Год», «Всё время» или свой
+  интервал; гранулярность «День / Неделя / Месяц»; часовой пояс выбирается
+  явно, включая переходы на летнее время.
+- **Карточка друга — главный экран.** Открыли чат и сразу видите все
+  включённые графики. Настройка одного чата не меняет остальные.
+- **Сравнение.** До четырёх разговоров рядом, общий период и отдельная
+  сводная таблица.
+- **Экспорт.** Самодостаточный HTML-отчёт со всеми видимыми графиками, без
+  скриптов и удалённых ресурсов. Анализ можно сохранить в DOCX или PDF.
+- **Необязательный ИИ.** Провайдер и ключ — в настройках, ключ в системном
+  хранилище. Наружу уходят только агрегаты, без текстов, имён и идентификаторов.
 
-## 🖼️ Интерфейс
+### Кому подходит
 
-### Страница логина
+Instanal полезен, если вы хотите разобраться в своей переписке и не отдавать
+её стороннему сервису. Это не мессенджер и не инструмент слежки: приложение
+читает только ту выгрузку, которую вы сами выбрали, и не умеет открывать
+чужие аккаунты.
 
-![Login Page](https://github.com/marakogr/instanal/blob/master/img/login.png?raw=true)
+## Возможности
 
----
+| Область | Что есть |
+| --- | --- |
+| **Импорт** | HAR/JSON из Instagram, автоматический сбор истории через отдельный профиль браузера, ручной выбор файла, повторный импорт без дублей. |
+| **Чаты** | Список переписок с аватаром, именем и ником; личные и групповые чаты; поиск. |
+| **Обзор** | Все включённые графики и карточки: Reels, реакции, баланс, пики, активные дни, среднее. |
+| **Сообщения** | Пузыри, даты, вложения, ссылки и реакции; служебные события не выдаются за Reels. |
+| **Периоды** | Общий фильтр «Месяц / Год / Всё время / Свой период» и гранулярность «День / Неделя / Месяц». |
+| **Сравнение** | 2–4 разговора, общий период и часовой пояс, отдельные сравнительные виджеты. |
+| **Настройка** | Добавление, скрытие и версионирование виджетов для каждого чата. |
+| **Экспорт** | HTML-отчёт по карточке; DOCX/PDF для сохранённого анализа. |
+| **ИИ** | Краткий и подробный анализ, история прогонов в SQLite, только агрегаты. |
+| **Языки** | Русский, английский, украинский, немецкий, французский, испанский, турецкий, китайский, японский. |
 
-### Главная
-![Main page](https://github.com/marakogr/instanal/blob/master/img/main.png?raw=true)
+## Установка
 
-### Импорт чата
-![Main page](https://github.com/marakogr/instanal/blob/master/img/chat.png?raw=true)
+**Windows 10/11 x64.** Скачайте `Instanal_<version>_x64-setup.exe` из
+[Releases](https://github.com/marakogr/instanal/releases) и сверьте файл с
+`SHA256SUMS-windows-x64.txt`. Сборка пока не подписана, поэтому SmartScreen
+может показать «Windows protected your PC»: **More info → Run anyway**.
 
-### Пример аналитического дашборда
-
-![Dashboard](https://github.com/marakogr/instanal/blob/master/img/superset.jpg?raw=true)
-
----
-
-## ⚙️ Быстрый старт
-
-### 1️⃣ Запуск контейнеров
+**macOS 11+, Apple Silicon.** Скачайте `Instanal_<version>_aarch64.dmg` и
+сверьте его с `SHA256SUMS-macos-arm64.txt`. Сборка не подписана и не
+нотаризована; если Gatekeeper блокирует запуск, откройте **System Settings →
+Privacy & Security → Open Anyway**. Intel Mac в текущие релизы не входит.
 
 ```bash
-docker compose up -d --build
+shasum -a 256 -c SHA256SUMS-macos-arm64.txt
 ```
 
----
+**Из исходников.** Нужны Rust 1.85+, Node.js 22.12+ и нативный toolchain.
 
-### 2️⃣ Инициализация Superset
-
-```bash
-docker compose exec superset superset db upgrade
-
-docker compose exec superset superset fab create-admin \
-  --username admin \
-  --firstname Admin \
-  --lastname User \
-  --email admin@admin.com \
-  --password admin
-
-docker compose exec superset superset init
+```powershell
+npm --prefix desktop/ui ci
+npm --prefix desktop/ui run dev
+# во втором терминале:
+cargo run --manifest-path desktop/src-tauri/Cargo.toml
 ```
 
----
+Проверки и тесты:
 
-### 3️⃣ Доступ к Superset
-
-- URL: http://localhost:8088
-- Логин: `admin`
-- Пароль: `admin`
-
----
-
-## 🗄️ Подключение базы данных
-
-Добавьте источник данных в Superset:
-
-```
-postgresql+psycopg2://postgres:postgres@postgres:5432/instanal
+```powershell
+cargo test --manifest-path desktop/Cargo.toml
+cargo fmt --manifest-path desktop/Cargo.toml --all -- --check
+cargo clippy --manifest-path desktop/Cargo.toml --workspace --all-targets -- -D warnings
+npm --prefix desktop/ui run typecheck
+npm --prefix desktop/ui test
+npm --prefix desktop/ui run build
 ```
 
----
+## Первый чат
 
-## 📥 Импорт данных
+1. Нажмите **«Добавить данные»** и выберите источник: Instagram или файл.
+2. Для файла выберите HAR/JSON, который сохранили сами; для браузера
+   приложение откроет отдельный профиль и попросит войти в Instagram.
+3. Отметьте один чат и период, затем сохраните выбранное.
+4. Откройте карточку: графики уже считаются по локальной базе.
 
-1. Создайте свой аккаунт в приложении и добавьте друга
-2. Выгрузите историю чатов Instagram (scroll to required date, go to dev tools -> network -> websocket -> copy as HAR, save as json file)
-3. Выберите друга и нажмите Импорта чата, приложим полученную историю
-4. После загрузки данные сразу доступны для аналитики
+Исходный HAR после импорта не изменяется. Повторный импорт обновляет известные
+записи, не удаляя уже сохранённые вложения и реакции. Ненужный разговор можно
+удалить из локальной базы, не трогая файл выгрузки.
 
----
+## Приватность
 
-## 🧱 Архитектура проекта
+- HAR, SQLite-база, резервные копии и профиль браузера остаются на диске.
+- В репозитории нет реальных выгрузок и реальных переписок. Тесты, демо,
+  скриншоты и GIF собраны на синтетических данных.
+- Приложение не отправляет телеметрию и не требует аккаунта.
+- ИИ-анализ выключен, пока вы не подключите провайдера и не включите функцию.
+  Наружу уходят только агрегированные метрики выбранного периода; тексты
+  сообщений, имена, ники и идентификаторы не отправляются.
+- API-ключ хранится в системном хранилище (keyring), а не в базе и не в Git.
+- Диагностический отчёт CLI содержит агрегаты и коды проблем, а не содержимое
+  сообщений.
 
+Подробности: [INSTAGRAM_CAPTURE.md](docs/desktop/INSTAGRAM_CAPTURE.md),
+[ROADMAP.md](docs/desktop/ROADMAP.md).
+
+## Демо
+
+В браузерном preview (`npm --prefix desktop/ui run dev`) приложение работает на
+синтетических чатах из `desktop/ui/src/features/friends/demo.ts`: два личных
+разговора и групповой чат за год. Импорт в preview — эмуляция: показываются
+вымышленные чаты, реальный файл и браузерный профиль не открываются.
+
+Так же записывается GIF для README: кадры снимаются с preview-сборки, поэтому
+в кадр не попадают реальные чаты, имена или системные окна.
+
+```powershell
+npm --prefix desktop/ui run dev
+npm --prefix desktop/ui run demo:gif
 ```
+
+## Архитектура
+
+| Слой | Технология |
+| --- | --- |
+| Desktop-оболочка | Tauri 2, Rust |
+| Ядро | `instanal-core`: парсинг HAR, нормализация, метрики, SQLite |
+| CLI | `instanal-cli`: диагностика, импорт, экспорт, сообщения |
+| UI | React 19, TypeScript strict, Fluent UI v9, ECharts, Vite |
+| Локальные данные | SQLite |
+| Экспорт | Автономный HTML, DOCX/PDF для анализа |
+| ИИ | OpenAI-совместимый провайдер, только по запросу |
+
+```text
 instanal/
-├── src/                    # Обработка и логика анализа
-├── img/                    # Скриншоты для README
-├── docker-compose.yaml     # Оркестрация сервисов
-├── Dockerfile              # Сборка образов
-└── README.md               # Документация проекта
+├── desktop/
+│   ├── crates/instanal-core/   # парсинг, метрики, SQLite
+│   ├── crates/instanal-cli/    # диагностика и импорт
+│   ├── src-tauri/              # Tauri-оболочка и IPC
+│   └── ui/                     # React-интерфейс
+├── docs/desktop/               # roadmap, frontend, дашборды, релизы
+├── src/                        # исходный Java/Superset-прототип
+└── docker-compose.yaml         # прототип Superset, не нужен desktop-сборке
 ```
 
----
+Правила разработки и инварианты: [AGENTS.md](AGENTS.md).
 
-## 🛠️ Стек технологий
+## Участие
 
-| Компонент          | Назначение                         |
-|--------------------|------------------------------------|
-| Docker             | Контейнеризация                    |
-| Docker Compose     | Запуск окружения                   |
-| PostgreSQL         | Хранилище аналитических данных     |
-| Apache Superset    | BI и визуализация                  |
-| Java               | Обработка и бизнес-логика          |
+Идеи, баг-репорты, переводы и код приветствуются. Рабочая ветка — `develop`;
+изменения приходят короткими ветками и проходят проверки выше. Коммиты —
+в формате Conventional Commits (`feat(desktop): ...`).
 
----
+Не прикладывайте к issue и тестам реальные HAR-файлы, базы и скриншоты личных
+чатов. Для примеров используйте синтетическое демо.
 
-## 💡 Идеи для развития
+## Лицензия
 
-- 📊 Расширенные метрики общения
-- 🤖 ML/AI-анализ диалогов
-- 🧠 Эмоциональная окраска сообщений
-- ⏱️ Анализ временных паттернов общения
+[MIT](LICENSE) © Grigoriy Marakov.
 
----
-
-## 👤 Автор
-
-**Grigoriy Marakov**  
-GitHub: https://github.com/marakogr
+Исходный Java/Superset-прототип остаётся в репозитории как справочный материал
+и не входит в desktop-сборку.
