@@ -316,11 +316,19 @@ async fn choose_har(
     .map_err(|_| "internal_error".to_owned())?
 }
 
-fn find_collector() -> Result<PathBuf, String> {
+fn find_collector(app: &tauri::AppHandle) -> Result<PathBuf, String> {
     if let Some(value) = std::env::var_os("INSTANAL_COLLECTOR") {
         let candidate = PathBuf::from(value);
         if candidate.is_file() {
             return Ok(candidate);
+        }
+    }
+    if let Ok(resource) = app.path().resource_dir() {
+        for base in [resource.clone(), resource.join("resources")] {
+            let candidate = base.join("collector").join("collect.mjs");
+            if candidate.is_file() {
+                return Ok(candidate);
+            }
         }
     }
     let mut directory = std::env::current_exe()
@@ -343,6 +351,25 @@ fn find_collector() -> Result<PathBuf, String> {
     Err("collector_unavailable".to_owned())
 }
 
+fn node_binary(app: &tauri::AppHandle) -> PathBuf {
+    if let Some(value) = std::env::var_os("INSTANAL_NODE") {
+        let candidate = PathBuf::from(value);
+        if candidate.is_file() {
+            return candidate;
+        }
+    }
+    if let Ok(resource) = app.path().resource_dir() {
+        let name = if cfg!(windows) { "node.exe" } else { "node" };
+        for base in [resource.clone(), resource.join("resources")] {
+            let candidate = base.join("node").join(name);
+            if candidate.is_file() {
+                return candidate;
+            }
+        }
+    }
+    PathBuf::from("node")
+}
+
 #[tauri::command]
 async fn collect_history(
     app: tauri::AppHandle,
@@ -358,7 +385,8 @@ async fn collect_history(
     }
     let pending = state.pending.clone();
     let stop_slot = state.collect_stop.clone();
-    let script = find_collector()?;
+    let script = find_collector(&app)?;
+    let node = node_binary(&app);
     let profile = app
         .path()
         .app_data_dir()
@@ -392,7 +420,7 @@ async fn collect_history(
         ]);
         let run = || -> Result<BrowserCapture, String> {
             *pending.lock().map_err(|_| "internal_error")? = None;
-            let mut command = Command::new("node");
+            let mut command = Command::new(&node);
             command
                 .arg(&script)
                 .arg("--out")

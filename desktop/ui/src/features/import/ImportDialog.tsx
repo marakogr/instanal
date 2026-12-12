@@ -64,7 +64,7 @@ function captureComplete(data: BrowserCapture | null): boolean {
 function errorText(reason: unknown): string {
   switch (String(reason)) {
     case 'collector_unavailable':
-      return 'Не найден сборщик или Node.js. Проверьте установку приложения.';
+      return 'Не найден встроенный сборщик истории. Импортируйте HAR-файл вручную или переустановите приложение.';
     case 'browser_unavailable':
       return 'Не удалось открыть браузер. Нужен Яндекс Браузер или Chrome.';
     case 'browser_network_error':

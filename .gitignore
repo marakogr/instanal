@@ -13,6 +13,7 @@ out/
 /desktop/ui/e2e/artifacts/
 /desktop/src-tauri/target/
 /desktop/src-tauri/gen/
+/desktop/src-tauri/resources/
 /desktop/build-tauri.log
 *.har
 *.sqlite
