@@ -19,17 +19,25 @@ const FIELDS = [
 ] as const;
 
 // Synthetic browser-preview data. Desktop always reads the local SQLite store.
+// Twelve months keep the "year" filter and every granularity meaningful.
 function months(): Bucket[] {
+  const year = new Date().getFullYear();
   const source = [
-    ['2026-06', 42, 36, 25, 31, 121],
-    ['2026-07', 58, 49, 35, 42, 136],
-    ['2026-08', 47, 62, 40, 30, 129],
-    ['2026-09', 71, 55, 39, 53, 144],
-    ['2026-10', 65, 73, 56, 49, 158],
-    ['2026-11', 83, 68, 50, 65, 152],
+    ['01', 38, 31, 21, 27, 108],
+    ['02', 44, 35, 24, 30, 112],
+    ['03', 52, 41, 28, 34, 118],
+    ['04', 47, 44, 26, 32, 115],
+    ['05', 61, 52, 35, 40, 126],
+    ['06', 42, 36, 25, 31, 121],
+    ['07', 58, 49, 35, 42, 136],
+    ['08', 47, 62, 40, 30, 129],
+    ['09', 71, 55, 39, 53, 144],
+    ['10', 65, 73, 56, 49, 158],
+    ['11', 83, 68, 50, 65, 152],
+    ['12', 76, 64, 48, 57, 147],
   ];
   return source.map(([month, sent, received, me, friend, messages]) => ({
-    bucket: String(month),
+    bucket: `${year}-${month}`,
     sent: Number(sent),
     received: Number(received),
     reactions_by_me: Number(me),
@@ -180,15 +188,24 @@ function aggregate(days: Bucket[], granularity: Granularity): Bucket[] {
 }
 
 const alex = months();
-const maria = months()
-  .map((item, index) => ({
-    ...item,
-    sent: Math.max(0, item.sent - 19 - index * 3),
-    received: item.received + 4 + index * 5,
-    reactions_by_me: item.reactions_by_me - 3 + index,
-    reactions_by_friend: item.reactions_by_friend - 7 - index * 2,
-  }))
-  .filter((item) => item.received > 0);
+const maria = alex.map((item, index) => ({
+  ...item,
+  sent: Math.max(0, item.sent - 18 - index * 2),
+  received: item.received + 6 + index * 3,
+  reactions_by_me: Math.max(0, item.reactions_by_me - 3 + index),
+  reactions_by_friend: Math.max(0, item.reactions_by_friend - 7 - index * 2),
+}));
+const group = alex.map((item, index) => ({
+  ...item,
+  sent: item.sent + 12 + index,
+  received: item.received + 9 + index,
+  reactions_by_me: item.reactions_by_me + 4,
+  reactions_by_friend: item.reactions_by_friend + 6,
+  messages: item.messages + 14,
+}));
+
+const totalMessages = (rows: Bucket[]) =>
+  rows.reduce((sum, item) => sum + item.messages, 0);
 
 export const demoConversations: ConversationSummary[] = [
   {
@@ -197,7 +214,7 @@ export const demoConversations: ConversationSummary[] = [
     username: 'alexey.demo',
     owner_id: 'demo-me',
     is_group: false,
-    records: 840,
+    records: totalMessages(alex),
     participants: {},
   },
   {
@@ -206,14 +223,28 @@ export const demoConversations: ConversationSummary[] = [
     username: 'maria.demo',
     owner_id: 'demo-me',
     is_group: false,
-    records: 840,
+    records: totalMessages(maria),
     participants: {},
+  },
+  {
+    id: 'demo-trip',
+    name: 'Поездка в Казань',
+    username: null,
+    owner_id: 'demo-me',
+    is_group: true,
+    records: totalMessages(group),
+    participants: {
+      'demo-me': 'Вы',
+      'demo-friend': 'Алексей',
+      'demo-third': 'Мария',
+    },
   },
 ];
 
 const demoDays: Record<string, Bucket[]> = {
   'demo-alex': daily(alex),
   'demo-maria': daily(maria),
+  'demo-trip': daily(group),
 };
 
 export function demoDashboard(
@@ -247,38 +278,65 @@ export function demoDashboard(
   );
 }
 
-function demoMessages(): Message[] {
-  return alex.flatMap((month) =>
-    Array.from({ length: 3 }, (_, index) => ({
-      id: `${month.bucket}-${index}`,
-      sender_id: index === 1 ? 'demo-friend' : 'demo-me',
-      sender_name: index === 1 ? 'Алексей' : null,
-      timestamp_ms: Date.UTC(
-        Number(month.bucket.slice(0, 4)),
-        Number(month.bucket.slice(5)) - 1,
-        5 + index * 6,
-        18,
-        30,
-      ),
-      text: index === 1 ? 'Посмотри, что нашла' : 'Отправил в личку',
-      kind: 'text' as const,
-      shared_url: null,
-      reactions:
-        index === 1
-          ? [{ sender_id: 'demo-me', emoji: '❤', timestamp_ms: null }]
-          : [],
-    })),
+function messagesFor(
+  id: string,
+  rows: Bucket[],
+  senders: { id: string; name: string | null }[],
+): Message[] {
+  return rows.flatMap((month, monthIndex) =>
+    Array.from({ length: 3 }, (_, index) => {
+      const sender = senders[(monthIndex + index) % senders.length]!;
+      const day = 4 + index * 7;
+      return {
+        id: `${id}-${month.bucket}-${index}`,
+        sender_id: sender.id,
+        sender_name: sender.name,
+        timestamp_ms: Date.UTC(
+          Number(month.bucket.slice(0, 4)),
+          Number(month.bucket.slice(5)) - 1,
+          day,
+          18,
+          10 + index * 9,
+        ),
+        text:
+          index === 0
+            ? 'Скинул ссылку в личку'
+            : index === 1
+              ? 'Посмотри, что нашла'
+              : 'Вечером созвонимся?',
+        kind: 'text' as const,
+        shared_url: null,
+        reactions:
+          index === 1
+            ? [{ sender_id: 'demo-me', emoji: '❤', timestamp_ms: null }]
+            : [],
+      };
+    }),
   );
 }
 
-const alexMessages = demoMessages();
+const demoMessages: Record<string, Message[]> = {
+  'demo-alex': messagesFor('demo-alex', alex, [
+    { id: 'demo-me', name: null },
+    { id: 'demo-friend', name: 'Алексей' },
+  ]),
+  'demo-maria': messagesFor('demo-maria', maria, [
+    { id: 'demo-me', name: null },
+    { id: 'demo-third', name: 'Мария' },
+  ]),
+  'demo-trip': messagesFor('demo-trip', group, [
+    { id: 'demo-me', name: null },
+    { id: 'demo-friend', name: 'Алексей' },
+    { id: 'demo-third', name: 'Мария' },
+  ]),
+};
 
 export function demoMessagePage(
   id: string,
   page: number,
   pageSize: number,
 ): MessagePage {
-  const rows = id === 'demo-alex' ? alexMessages : alexMessages.slice(0, 9);
+  const rows = demoMessages[id] ?? demoMessages['demo-alex'] ?? [];
   const total = rows.length;
   const pages = Math.max(1, Math.ceil(total / pageSize));
   const current = Math.min(Math.max(1, page), pages);

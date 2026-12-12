@@ -84,25 +84,22 @@ describe('synthetic preview data', () => {
   it('keeps distinct totals per conversation', () => {
     const first = demoDashboard('demo-alex', 'all', 'UTC', 'month');
     const second = demoDashboard('demo-maria', 'all', 'UTC', 'month');
-    expect(first?.totals.total).toBe(709);
-    expect(second?.totals.total).toBe(649);
+    expect(first?.totals.total).toBeGreaterThan(0);
+    expect(second?.totals.total).toBeGreaterThan(0);
+    expect(first?.totals.total).not.toBe(second?.totals.total);
     expect(second?.records).toBeGreaterThan(second?.totals.total ?? 0);
   });
   it('includes zero months instead of hiding gaps', () => {
+    const year = new Date().getFullYear();
     const activity = demoDashboard(
       'demo-alex',
-      'all',
+      { custom: { from: `${year}-01-01`, through: `${year}-12-31` } },
       'UTC',
       'month',
     )!.activity;
-    expect(activity.map((item) => item.bucket)).toEqual([
-      '2026-06',
-      '2026-07',
-      '2026-08',
-      '2026-09',
-      '2026-10',
-      '2026-11',
-    ]);
+    expect(activity).toHaveLength(12);
+    expect(activity[0]?.bucket).toBe(`${year}-01`);
+    expect(activity.at(-1)?.bucket).toBe(`${year}-12`);
   });
   it('splits reaction types by sender without losing the totals', () => {
     const data = demoDashboard('demo-alex', 'all', 'UTC', 'month')!;
@@ -130,7 +127,7 @@ describe('synthetic preview data', () => {
   });
   it('does not claim a reaction rate without sent Reels', () => {
     const conversations = demoConversations;
-    expect(conversations).toHaveLength(2);
+    expect(conversations).toHaveLength(3);
     expect(
       demoDashboard('demo-maria', 'all', 'UTC', 'month')?.totals.reaction_rate,
     ).toBeGreaterThan(0);

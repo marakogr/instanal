@@ -43,6 +43,7 @@ out/
 /desktop/ui/dist/
 /desktop/ui/test-results/
 /desktop/ui/playwright-report/
+/desktop/ui/e2e/artifacts/
 /desktop/src-tauri/target/
 /desktop/src-tauri/gen/
 /desktop/build-tauri.log

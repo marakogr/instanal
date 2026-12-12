@@ -9,6 +9,7 @@
     "test": "vitest run",
     "typecheck": "tsc --noEmit",
     "test:e2e": "playwright test",
+    "demo:gif": "node scripts/record-demo.mjs",
     "format": "prettier --write .",
     "format:check": "prettier --check ."
   },

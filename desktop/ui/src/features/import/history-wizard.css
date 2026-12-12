@@ -256,6 +256,26 @@
   font-size: 12px;
   line-height: 18px;
 }
+.demo-import-progress {
+  height: 10px;
+  overflow: hidden;
+  border-radius: 999px;
+  background: #262626;
+}
+.demo-import-progress > span {
+  display: block;
+  height: 100%;
+  border-radius: inherit;
+  background: #0095f6;
+  transition: width 120ms linear;
+}
+.demo-import-percent {
+  margin: 0;
+  color: #a8a8a8;
+  font-size: 13px;
+  text-align: center;
+  font-variant-numeric: tabular-nums;
+}
 .history-single-note {
   text-align: center;
   margin-top: -5px;

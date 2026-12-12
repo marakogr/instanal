@@ -6,6 +6,7 @@ import {
   type ImportRequest,
   type ImportActivity,
 } from '../features/import/ImportDialog';
+import { DemoImportDialog } from '../features/import/DemoImportDialog';
 import { AddDataMenu, type ImportSource } from '../components/AddDataMenu';
 import { SettingsDialog } from '../features/settings/SettingsDialog';
 import { readTimeZone } from './timezones';
@@ -207,18 +208,31 @@ export function App() {
             </section>
           )}
         </AppShell>
-        <ImportDialog
-          open={importOpen}
-          onOpenChange={setImportOpen}
-          onImported={reload}
-          request={importRequest}
-          onActivity={setActivity}
-          onViewStatistics={async (id) => {
-            await reload();
-            setView('friends');
-            setSelectedId(id);
-          }}
-        />
+        {isDesktop() ? (
+          <ImportDialog
+            open={importOpen}
+            onOpenChange={setImportOpen}
+            onImported={reload}
+            request={importRequest}
+            onActivity={setActivity}
+            onViewStatistics={async (id) => {
+              await reload();
+              setView('friends');
+              setSelectedId(id);
+            }}
+          />
+        ) : (
+          <DemoImportDialog
+            open={importOpen}
+            onOpenChange={setImportOpen}
+            request={importRequest}
+            onActivity={setActivity}
+            onViewStatistics={(id) => {
+              setView('friends');
+              setSelectedId(id);
+            }}
+          />
+        )}
         {customizeFor && (
           <CustomizeDashboard
             open
