@@ -3,9 +3,9 @@
 Read at session start.
 
 Instanal is a local desktop app for Instagram chat analytics: a Rust/Tauri core,
-a React/TypeScript/Fluent UI v9 frontend, ECharts and SQLite. The original
-Java/Superset prototype stays in the repository as reference and is not the
-product under active development.
+a React/TypeScript/Fluent UI v9 frontend, ECharts and SQLite. The retired
+Java/Superset prototype is available only in Git history and is not part of the
+product.
 
 Commands, layout and the user-facing description live in `README.md` and
 `README-en.md`. All paths below are relative to the repository root.
@@ -20,8 +20,6 @@ Priority:
 3. Current docs in `docs/desktop/` (`ROADMAP.md`, `FRONTEND.md`,
    `DASHBOARDS.md`, `INSTAGRAM_CAPTURE.md`, `RELEASING.md`, `NEXT_FEATURES.md`).
 4. `README.md` and `README-en.md` (keep both in sync).
-5. The Java/Superset prototype and its files. It is reference, not a contract
-   for the desktop app.
 
 If code contradicts an invariant or a test, stop and ask a human. Do not
 silently weaken privacy, data ownership or the import contract.
@@ -37,8 +35,8 @@ silently weaken privacy, data ownership or the import contract.
 - `desktop/ui`: React UI. Features live in `src/features/`, typed Tauri calls in
   `src/data/native.ts`, strings in `src/i18n/`, chart widgets in
   `src/features/dashboard/`.
-- `src/` (root) and `docker-compose.yaml`: the old Java/Superset prototype.
-  Do not mix desktop changes into it unless the task explicitly asks.
+- The retired Java/Superset prototype is not in the working tree. Use Git
+  history if you must inspect it; do not reintroduce it.
 
 A new crate, a new external network egress, a new IPC command surface or a
 change to the SQLite schema is an architecture decision; see HITL.

@@ -181,8 +181,7 @@ instanal/
 │   ├── src-tauri/              # Tauri shell and IPC
 │   └── ui/                     # React frontend
 ├── docs/desktop/               # roadmap, frontend, dashboards, releases
-├── src/                        # original Java/Superset prototype
-└── docker-compose.yaml         # Superset prototype, not needed by the desktop app
+└── docs/assets/                # README demo GIF
 ```
 
 Engineering rules and invariants: [AGENTS.md](AGENTS.md).
@@ -200,5 +199,5 @@ issue or a test. Use the synthetic demo instead.
 
 [MIT](LICENSE) © Grigoriy Marakov.
 
-The original Java/Superset prototype remains in the repository as reference and
-is not part of the desktop build.
+The original Java/Superset prototype was removed from the working tree and is
+available only in Git history.

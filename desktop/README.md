@@ -1,8 +1,7 @@
 # InstAnal desktop
 
 Rust-ядро + Tauri 2 + React/Fluent UI v9. Локальный импорт HAR в SQLite,
-аналитика разговора и просмотр сообщений. Java-прототип в соседнем `src/`
-не изменён.
+аналитика разговора и просмотр сообщений.
 
 План: [ROADMAP.md](../docs/desktop/ROADMAP.md).
 Карточка друга и дашборды: [DASHBOARDS.md](../docs/desktop/DASHBOARDS.md).

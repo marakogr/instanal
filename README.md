@@ -184,8 +184,7 @@ instanal/
 │   ├── src-tauri/              # Tauri-оболочка и IPC
 │   └── ui/                     # React-интерфейс
 ├── docs/desktop/               # roadmap, frontend, дашборды, релизы
-├── src/                        # исходный Java/Superset-прототип
-└── docker-compose.yaml         # прототип Superset, не нужен desktop-сборке
+└── docs/assets/                # демо-GIF для README
 ```
 
 Правила разработки и инварианты: [AGENTS.md](AGENTS.md).
@@ -203,5 +202,5 @@ instanal/
 
 [MIT](LICENSE) © Grigoriy Marakov.
 
-Исходный Java/Superset-прототип остаётся в репозитории как справочный материал
-и не входит в desktop-сборку.
+Исходный Java/Superset-прототип удалён из рабочего дерева и доступен только в
+истории Git.

@@ -3,7 +3,7 @@
 ## Основа
 
 React + TypeScript strict, Fluent UI React **v9**, Vite, ECharts и Tauri bridge.
-UI изолирован в `desktop/ui/`; Java/Vaadin package.json не меняем.
+UI изолирован в `desktop/ui/` и не зависит от удалённого Java-прототипа.
 
 Fluent UI даёт доступные контролы, focus, клавиатуру, диалоги и токены. Внешний
 вид задаём своей тёмной темой по референсу Instagram: чёрный фон, тонкие
