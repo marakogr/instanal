@@ -836,6 +836,50 @@ export const messages = {
   'analysis.mode.detailed': { ru: 'Подробно', en: 'Detailed' },
   'analysis.mode': { ru: 'Режим', en: 'Mode' },
   'analysis.saving': { ru: 'Сохраняем…', en: 'Saving…' },
+  'demo.title': { ru: 'Загрузить историю', en: 'Import history' },
+  'demo.subtitle': {
+    ru: 'Демо-режим · синтетические данные',
+    en: 'Demo mode · synthetic data',
+  },
+  'demo.introNote': {
+    ru: 'Это демонстрационный режим. Реальные выгрузки, база и браузерный профиль не читаются: ниже показаны вымышленные чаты.',
+    en: 'This is a demo mode. Real exports, the database and the browser profile are not read: the chats below are invented.',
+  },
+  'demo.loadFromBrowser': {
+    ru: 'Загрузить из браузера',
+    en: 'Load from browser',
+  },
+  'demo.introHint': {
+    ru: 'В установленном приложении здесь откроется отдельный профиль браузера. В демо этот шаг пропускается.',
+    en: 'In the installed app this opens a separate browser profile. The demo skips that step.',
+  },
+  'demo.loading': {
+    ru: 'Сохраняем выбранный чат в локальную базу…',
+    en: 'Saving the selected chat to the local library…',
+  },
+  'demo.period': { ru: 'Период', en: 'Period' },
+  'demo.importOne': { ru: 'Загрузить 1 чат', en: 'Import 1 chat' },
+  'demo.oneAtATime': {
+    ru: 'За один раз можно загрузить один чат.',
+    en: 'One chat per import.',
+  },
+  'demo.done': { ru: 'Готово', en: 'Done' },
+  'demo.loaded': { ru: 'Загружено сообщений', en: 'Messages imported' },
+  'demo.range': {
+    ru: '{name} · за период {from} — {to}',
+    en: '{name} · {from} — {to}',
+  },
+  'demo.noRealData': {
+    ru: 'Демо-импорт не изменил реальную библиотеку. Это синтетический пример для скриншотов и GIF.',
+    en: 'The demo import did not touch the real library. This is a synthetic example for screenshots and GIFs.',
+  },
+  'demo.viewStats': {
+    ru: 'Посмотреть статистику',
+    en: 'View statistics',
+  },
+  'demo.close': { ru: 'Закрыть', en: 'Close' },
+  'demo.back': { ru: 'Назад', en: 'Back' },
+  'demo.group': { ru: 'Группа', en: 'Group' },
 } as const;
 
 export type MessageKey = keyof typeof messages;

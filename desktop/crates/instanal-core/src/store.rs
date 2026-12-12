@@ -385,6 +385,10 @@ impl Store {
         Ok(subject_for(&self.info(id)?))
     }
 
+    pub fn conversation_subject_localized(&self, id: &str, language: &str) -> Result<String> {
+        Ok(subject_for_language(&self.info(id)?, language))
+    }
+
     pub fn comparison_subject(&self, ids: &[String]) -> Result<String> {
         let mut labels = Vec::with_capacity(ids.len());
         for (index, id) in ids.iter().enumerate() {
@@ -653,6 +657,26 @@ fn subject_for(info: &ConversationInfo) -> String {
     match owner {
         Some(owner) => format!("{owner} — {friend}"),
         None => format!("Вы — {friend}"),
+    }
+}
+
+fn subject_for_language(info: &ConversationInfo, language: &str) -> String {
+    if language != "en" {
+        return subject_for(info);
+    }
+    if info.is_group == Some(true) {
+        return format!("Group chat «{}»", info.name);
+    }
+    let friend = display_name(info);
+    let owner = info
+        .owner_id
+        .as_ref()
+        .and_then(|id| info.participants.get(id))
+        .map(|name| name.trim())
+        .filter(|name| !name.is_empty() && *name != info.name);
+    match owner {
+        Some(owner) => format!("{owner} — {friend}"),
+        None => format!("You — {friend}"),
     }
 }
 

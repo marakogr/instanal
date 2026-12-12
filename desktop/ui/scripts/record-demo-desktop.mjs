@@ -133,7 +133,18 @@ await session.send('Emulation.setDeviceMetricsOverride', {
   deviceScaleFactor: 1,
   mobile: false,
 });
-await page.evaluate(() => localStorage.setItem('instanal.locale', 'en'));
+await page.locator('.sidebar').waitFor({ timeout: 30_000 });
+for (let attempt = 0; attempt < 20; attempt += 1) {
+  try {
+    await page.evaluate(() => {
+      localStorage.setItem('instanal.locale', 'en');
+      localStorage.setItem('instanal.demoUi', '1');
+    });
+    break;
+  } catch {
+    await sleep(300);
+  }
+}
 await page.reload({ waitUntil: 'networkidle' });
 await session.send('Emulation.setDeviceMetricsOverride', {
   width: WIDTH,
@@ -142,28 +153,28 @@ await session.send('Emulation.setDeviceMetricsOverride', {
   mobile: false,
 });
 await page.locator('.sidebar').waitFor();
-await page.locator('.conversation .dashboard-grid').waitFor();
+await page.locator('.empty-state').waitFor();
 
 const frames = [];
-let lastFrameAt = Date.now();
 async function frame(seconds = 0.1) {
-  const started = Date.now();
-  const elapsed =
-    frames.length === 0 ? seconds : (started - lastFrameAt) / 1000;
-  lastFrameAt = started;
   const name = `frame-${String(frames.length + 1).padStart(4, '0')}.png`;
   await page.screenshot({ path: path.join(FRAMES, name) });
-  frames.push({
-    name,
-    seconds: Math.min(0.5, Math.max(0.04, Math.round(elapsed * 100) / 100)),
-  });
+  frames.push({ name, seconds });
 }
 
 async function hold(ms) {
   const start = Date.now();
+  const first = frames.length;
   do {
     await frame(0.1);
   } while (Date.now() - start < ms);
+  const count = frames.length - first;
+  if (count > 0) {
+    const perFrame = ms / 1000 / count;
+    for (let index = first; index < frames.length; index += 1) {
+      frames[index].seconds = perFrame;
+    }
+  }
 }
 
 async function installOverlay() {
@@ -237,14 +248,16 @@ async function animateTo(locator) {
         }
       : { x: 700, y: 900 };
   });
-  for (let step = 1; step <= 5; step += 1) {
-    const t = step / 5;
-    const eased = 1 - (1 - t) ** 2.2;
+  const distance = Math.hypot(toX - from.x, toY - from.y);
+  const steps = Math.max(8, Math.min(14, Math.round(distance / 80)));
+  for (let step = 1; step <= steps; step += 1) {
+    const t = step / steps;
+    const eased = 1 - (1 - t) ** 2.8;
     await cursorAt(
       Math.round(from.x + (toX - from.x) * eased),
       Math.round(from.y + (toY - from.y) * eased),
     );
-    await frame(0.1);
+    await frame(0.055);
   }
 }
 
@@ -271,12 +284,53 @@ async function waitForCharts(root = '.dashboard-grid') {
 }
 
 try {
-  await waitForCharts();
   await installOverlay();
   await cursorAt(700, 920, false);
 
-  await caption('Local Instagram chat analytics');
-  await hold(1500);
+  await caption('Start with an empty library');
+  await hold(1400);
+
+  await caption('Import a chat export');
+  await clickAnimated(
+    page
+      .locator('.empty-state')
+      .getByRole('button', { name: 'Add data', exact: true }),
+  );
+  await page.getByRole('menuitem', { name: 'From Instagram' }).click();
+  await page.locator('.history-wizard').waitFor();
+  await hold(900);
+  await clickAnimated(
+    page.getByRole('button', { name: 'Load from browser', exact: true }),
+  );
+  await page.locator('.history-picker').waitFor();
+  await caption('Choose a synthetic chat');
+  await hold(900);
+  await clickAnimated(
+    page
+      .locator('.history-picker .history-chat-row')
+      .filter({ hasText: 'Trip to Kazan' }),
+  );
+  await page
+    .getByRole('button', { name: 'Import 1 chat', exact: true })
+    .waitFor({ state: 'visible', timeout: 5000 });
+  await page.waitForTimeout(300);
+  await hold(700);
+  await clickAnimated(
+    page.getByRole('button', { name: 'Import 1 chat', exact: true }),
+  );
+  await page.locator('.demo-import-progress').waitFor();
+  await caption('The chat is stored on this computer');
+  await hold(1900);
+  await page.locator('.history-done').waitFor();
+  await hold(1400);
+  await clickAnimated(
+    page.getByRole('button', { name: 'View statistics', exact: true }),
+  );
+  await page.locator('.conversation .dashboard-grid').waitFor();
+  await waitForCharts();
+
+  await caption('Chat card: Reels, reactions and rhythm');
+  await hold(1600);
 
   await caption('One period and granularity for every chart');
   await animateTo(page.locator('.period-filter select'));

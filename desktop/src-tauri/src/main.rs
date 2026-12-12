@@ -670,7 +670,7 @@ async fn analyze_conversation(
             .map_err(|error| error.to_string())?;
         let analysis = ai::analyze_conversation_for(&dir, &data, &timezone, mode, &language)?;
         let subject = store
-            .conversation_subject(&id)
+            .conversation_subject_localized(&id, &language)
             .map_err(|error| error.to_string())?;
         let label = if language == "en" { "Chat" } else { "Чат" };
         let body = format!("**{label}:** {subject}\n\n{}", analysis.text);

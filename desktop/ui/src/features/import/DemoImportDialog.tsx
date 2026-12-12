@@ -3,31 +3,33 @@ import { CheckmarkCircle24Regular } from '@fluentui/react-icons';
 import { Modal } from '../../components/Modal';
 import type { BrowserChat, HistorySelection } from '../../data/native';
 import { demoConversations } from '../friends/demo';
-import { BrowserHistoryPicker } from './BrowserHistoryPicker';
+import { useI18n } from '../../i18n';
+import { ChatAvatar } from './ChatAvatar';
 import type { ImportActivity, ImportRequest } from './ImportDialog';
 import './history-wizard.css';
 
 type Stage = 'intro' | 'pick' | 'loading' | 'done';
+type DemoPeriod = 'month' | 'year' | 'all';
 
 const DEMO_CHATS: BrowserChat[] = [
   {
     route: 'demo/alex',
     source_id: 'demo-alex',
-    name: 'Алексей',
+    name: 'Alex',
     username: 'alexey.demo',
     is_group: false,
   },
   {
     route: 'demo/maria',
     source_id: 'demo-maria',
-    name: 'Мария',
+    name: 'Maria',
     username: 'maria.demo',
     is_group: false,
   },
   {
     route: 'demo/trip',
     source_id: 'demo-trip',
-    name: 'Поездка в Казань',
+    name: 'Trip to Kazan',
     username: null,
     is_group: true,
   },
@@ -39,11 +41,13 @@ interface DemoImportDialogProps {
   request?: ImportRequest | null;
   onViewStatistics?: (id: string) => Promise<void> | void;
   onActivity?: (activity: ImportActivity | null) => void;
+  /** Optional real record count from an isolated demo library. */
+  resolveCount?: (id: string | null) => Promise<number | null>;
 }
 
 /**
- * Import simulation for the browser preview and README recording. It never
- * touches the file picker, the real database or a browser profile.
+ * Import simulation for the demo mode. It never touches the file picker, the
+ * real database or a browser profile.
  */
 export function DemoImportDialog({
   open,
@@ -51,9 +55,15 @@ export function DemoImportDialog({
   request,
   onViewStatistics,
   onActivity,
+  resolveCount,
 }: DemoImportDialogProps) {
+  const { t, locale } = useI18n();
   const [stage, setStage] = useState<Stage>('intro');
   const [progress, setProgress] = useState(0);
+  const [period, setPeriod] = useState<DemoPeriod>('year');
+  const [selectedId, setSelectedId] = useState(
+    request?.conversation?.source_id ?? '',
+  );
   const [saved, setSaved] = useState<{
     id: string;
     name: string;
@@ -70,13 +80,12 @@ export function DemoImportDialog({
     }
   }
 
-  useEffect(
-    () => () => {
+  useEffect(() => {
+    return () => {
       stopTimer();
       onActivity?.(null);
-    },
-    [onActivity],
-  );
+    };
+  }, [onActivity]);
 
   useEffect(() => {
     if (!open) {
@@ -84,24 +93,58 @@ export function DemoImportDialog({
       setStage('intro');
       setProgress(0);
       setSaved(null);
+      setSelectedId('');
       onActivity?.(null);
       return;
     }
-    setStage(request?.conversation ? 'pick' : 'intro');
+    if (request?.conversation) {
+      setSelectedId(request.conversation.source_id ?? '');
+      setStage('pick');
+    } else {
+      setStage('intro');
+    }
   }, [onActivity, open, request?.conversation, request?.id]);
 
-  function start(selectionValue: HistorySelection) {
-    const target = selectionValue.targets[0];
-    if (!target) return;
-    const conversation = demoConversations.find(
-      (item) => item.id === target.source_id,
-    );
-    const count = conversation?.records ?? 0;
-    const name = target.name || conversation?.name || 'Чат';
+  function rangeFor(value: DemoPeriod): HistorySelection {
+    const now = new Date();
+    const from =
+      value === 'month'
+        ? new Date(now.getFullYear(), now.getMonth(), 1)
+        : value === 'year'
+          ? new Date(now.getFullYear(), 0, 1)
+          : new Date(2020, 0, 1);
+    const chat = DEMO_CHATS.find((item) => item.source_id === selectedId);
+    return {
+      targets: chat ? [chat] : [],
+      from_ms: from.getTime(),
+      until_ms: now.getTime() + 1,
+    };
+  }
+
+  const dateFormat = new Intl.DateTimeFormat(locale, {
+    day: 'numeric',
+    month: 'short',
+    year: 'numeric',
+  });
+  const selection = rangeFor(period);
+
+  async function start() {
+    const chat = DEMO_CHATS.find((item) => item.source_id === selectedId);
+    if (!chat) return;
+    let count =
+      demoConversations.find((item) => item.id === chat.source_id)?.records ??
+      0;
+    if (resolveCount) {
+      try {
+        count = (await resolveCount(chat.source_id ?? null)) ?? count;
+      } catch {
+        // Keep the synthetic count when the isolated library is unavailable.
+      }
+    }
     setProgress(0);
     setStage('loading');
     onActivity?.({
-      conversationId: target.source_id ?? 'demo-alex',
+      conversationId: chat.source_id ?? 'demo-alex',
       percent: 0,
       paused: false,
     });
@@ -111,25 +154,19 @@ export function DemoImportDialog({
       const next = Math.min(100, current);
       setProgress(next);
       onActivity?.({
-        conversationId: target.source_id ?? 'demo-alex',
+        conversationId: chat.source_id ?? 'demo-alex',
         percent: next,
         paused: false,
       });
       if (next >= 100) {
         stopTimer();
-        const from = new Date(selectionValue.from_ms).toLocaleDateString(
-          'ru-RU',
-        );
-        const to = new Date(selectionValue.until_ms - 1).toLocaleDateString(
-          'ru-RU',
-        );
         window.setTimeout(() => {
           setSaved({
-            id: target.source_id ?? 'demo-alex',
-            name,
+            id: chat.source_id ?? 'demo-alex',
+            name: chat.name,
             count,
-            from,
-            to,
+            from: dateFormat.format(new Date(selection.from_ms)),
+            to: dateFormat.format(new Date(selection.until_ms - 1)),
           });
           setStage('done');
           onActivity?.(null);
@@ -152,17 +189,17 @@ export function DemoImportDialog({
   if (stage === 'pick') {
     actions = (
       <button className="history-secondary" onClick={() => setStage('intro')}>
-        Назад
+        {t('demo.back')}
       </button>
     );
   } else if (stage === 'done') {
     actions = (
       <div className="history-loading-actions">
         <button className="history-primary" onClick={viewStatistics}>
-          Посмотреть статистику
+          {t('demo.viewStats')}
         </button>
         <button className="history-secondary" onClick={close}>
-          Закрыть
+          {t('demo.close')}
         </button>
       </div>
     );
@@ -171,7 +208,7 @@ export function DemoImportDialog({
   } else {
     actions = (
       <button className="history-secondary" onClick={close}>
-        Закрыть
+        {t('demo.close')}
       </button>
     );
   }
@@ -179,8 +216,8 @@ export function DemoImportDialog({
   return (
     <Modal
       open={open}
-      title={stage === 'done' ? 'История сохранена' : 'Загрузить историю'}
-      subtitle="Демо-режим · синтетические данные"
+      title={stage === 'done' ? t('demo.done') : t('demo.title')}
+      subtitle={t('demo.subtitle')}
       className="history-wizard"
       canClose={stage !== 'loading'}
       onClose={close}
@@ -188,35 +225,84 @@ export function DemoImportDialog({
     >
       {stage === 'intro' && (
         <div className="dialog-stack">
-          <p className="history-note">
-            Это демонстрационный режим. Реальные выгрузки, база и браузерный
-            профиль не читаются: ниже показаны вымышленные чаты.
-          </p>
+          <p className="history-note">{t('demo.introNote')}</p>
           <button className="history-primary" onClick={() => setStage('pick')}>
-            Загрузить из браузера
+            {t('demo.loadFromBrowser')}
           </button>
-          <p className="history-note">
-            В установленном приложении здесь откроется отдельный профиль
-            браузера. В демо этот шаг пропускается.
-          </p>
+          <p className="history-note">{t('demo.introHint')}</p>
         </div>
       )}
 
       {stage === 'pick' && (
-        <BrowserHistoryPicker
-          chats={DEMO_CHATS}
-          busy={false}
-          preferredChat={request?.conversation ?? null}
-          onLoad={start}
-          onRefresh={() => setStage('pick')}
-        />
+        <div className="history-picker">
+          <div
+            className="history-chat-list"
+            role="radiogroup"
+            aria-label={t('demo.title')}
+          >
+            {DEMO_CHATS.map((chat) => (
+              <label className="history-chat-row" key={chat.source_id}>
+                <ChatAvatar name={chat.name} group={chat.is_group === true} />
+                <span className="history-chat-name">
+                  <strong>{chat.name}</strong>
+                  {chat.username && <span>{chat.username}</span>}
+                  {chat.is_group && <small>{t('demo.group')}</small>}
+                </span>
+                <input
+                  type="radio"
+                  name="demo-chat"
+                  checked={selectedId === chat.source_id}
+                  value={chat.source_id ?? ''}
+                  onChange={() => setSelectedId(chat.source_id ?? '')}
+                />
+              </label>
+            ))}
+          </div>
+          <section
+            className="history-period-section"
+            aria-label={t('demo.period')}
+          >
+            <h3>{t('demo.period')}</h3>
+            <div className="history-presets">
+              {(['month', 'year', 'all'] as const).map((value) => (
+                <button
+                  key={value}
+                  type="button"
+                  aria-pressed={period === value}
+                  onClick={() => setPeriod(value)}
+                >
+                  {t(
+                    value === 'month'
+                      ? 'period.month'
+                      : value === 'year'
+                        ? 'period.year'
+                        : 'period.all',
+                  )}
+                </button>
+              ))}
+            </div>
+            <p className="history-date-summary">
+              {dateFormat.format(new Date(selection.from_ms))} —{' '}
+              {dateFormat.format(new Date(selection.until_ms - 1))}
+            </p>
+          </section>
+          <button
+            type="button"
+            className="history-primary"
+            disabled={!selectedId}
+            onClick={() => void start()}
+          >
+            {t('demo.importOne')}
+          </button>
+          <p className="history-note history-single-note">
+            {t('demo.oneAtATime')}
+          </p>
+        </div>
       )}
 
       {stage === 'loading' && (
         <div className="dialog-stack">
-          <p className="history-note">
-            Сохраняем выбранный чат в локальную базу…
-          </p>
+          <p className="history-note">{t('demo.loading')}</p>
           <div
             className="demo-import-progress"
             role="progressbar"
@@ -233,18 +319,19 @@ export function DemoImportDialog({
       {stage === 'done' && saved && (
         <section className="history-done">
           <CheckmarkCircle24Regular aria-hidden="true" />
-          <h3>Готово</h3>
+          <h3>{t('demo.done')}</h3>
           <p>
-            Загружено сообщений:{' '}
-            <strong>{saved.count.toLocaleString('ru-RU')}</strong>
+            {t('demo.loaded')}:{' '}
+            <strong>{saved.count.toLocaleString(locale)}</strong>
           </p>
           <p>
-            {saved.name} · за период {saved.from} — {saved.to}
+            {t('demo.range', {
+              name: saved.name,
+              from: saved.from,
+              to: saved.to,
+            })}
           </p>
-          <p className="history-note">
-            Демо-импорт не изменил реальную библиотеку. Это синтетический пример
-            для скриншотов и GIF.
-          </p>
+          <p className="history-note">{t('demo.noRealData')}</p>
         </section>
       )}
     </Modal>

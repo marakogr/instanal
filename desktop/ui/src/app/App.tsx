@@ -51,10 +51,23 @@ function initialGranularity(): Granularity {
   return 'week';
 }
 
+function isDemoUi(): boolean {
+  const env = (import.meta as unknown as { env?: { DEV?: boolean } }).env;
+  if (!env?.DEV) return false;
+  try {
+    return localStorage.getItem('instanal.demoUi') === '1';
+  } catch {
+    return false;
+  }
+}
+
 export function App() {
+  const demoUi = useRef(isDemoUi()).current;
+  const [demoImported, setDemoImported] = useState(!demoUi);
+  const [revealed, setRevealed] = useState<string[]>([]);
   const [conversations, setConversations] = useState<
     ConversationSummary[] | null
-  >(null);
+  >(demoUi ? [] : null);
   const [selectedId, setSelectedId] = useState<string | null>(null);
   const [view, setView] = useState<'friends' | 'compare'>('friends');
   const [layouts, setLayouts] = useState(initialLayouts);
@@ -132,8 +145,8 @@ export function App() {
   }, []);
 
   useEffect(() => {
-    void reload();
-  }, [reload]);
+    if (demoImported) void reload();
+  }, [demoImported, reload]);
 
   function updateWidgetsFor(id: string, widgets: WidgetId[]) {
     const next = { ...layouts, [id]: widgets };
@@ -145,8 +158,11 @@ export function App() {
     }
   }
 
+  const visibleConversations = demoUi
+    ? (conversations ?? []).filter((item) => revealed.includes(item.id))
+    : conversations;
   const conversation =
-    conversations?.find((item) => item.id === selectedId) ?? null;
+    visibleConversations?.find((item) => item.id === selectedId) ?? null;
 
   return (
     <FluentProvider theme={darkTheme} className="app-provider">
@@ -155,7 +171,7 @@ export function App() {
           К содержимому
         </a>
         <AppShell
-          conversations={conversations ?? []}
+          conversations={visibleConversations ?? []}
           selectedId={selectedId}
           onSelect={(id) => {
             setView('friends');
@@ -178,7 +194,7 @@ export function App() {
             <Spinner label="Открываем локальную библиотеку" />
           ) : view === 'compare' ? (
             <ComparisonView
-              conversations={conversations}
+              conversations={visibleConversations ?? []}
               isDemo={!isDesktop()}
               timezone={timezone}
               granularity={granularity}
@@ -208,7 +224,7 @@ export function App() {
             </section>
           )}
         </AppShell>
-        {isDesktop() ? (
+        {isDesktop() && !demoUi ? (
           <ImportDialog
             open={importOpen}
             onOpenChange={setImportOpen}
@@ -227,9 +243,24 @@ export function App() {
             onOpenChange={setImportOpen}
             request={importRequest}
             onActivity={setActivity}
+            resolveCount={
+              demoUi
+                ? async (id) => {
+                    if (!id) return null;
+                    const list = await native.listConversations();
+                    return list.find((item) => item.id === id)?.records ?? null;
+                  }
+                : undefined
+            }
             onViewStatistics={(id) => {
               setView('friends');
               setSelectedId(id);
+              if (demoUi) {
+                setRevealed((current) =>
+                  current.includes(id) ? current : [...current, id],
+                );
+                setDemoImported(true);
+              }
             }}
           />
         )}

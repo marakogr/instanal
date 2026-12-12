@@ -174,8 +174,9 @@ leave the change unimplemented and report the blocker.
   profile. `npm --prefix desktop/ui run demo:gif` writes the preview variant.
 - **Desktop recordings.** `npm --prefix desktop/ui run demo:gif:desktop` uses a
   debug-only `INSTANAL_DEMO_DATA_DIR` override and a separate seeded SQLite
-  library. It must never point at the real application data folder. The AI step
-  is a real provider request, so configure the demo folder's
+  library. It starts with an empty library (the `instanal.demoUi` dev flag) and
+  the import emulation, then opens the card and runs the real AI step. It must
+  never point at the real application data folder. Configure the demo folder's
   `ai-settings.json` and keep the key in the system keyring. Only aggregates
   leave the app.
 - Recorded frames and the final GIF belong in `docs/assets/`; the README points
