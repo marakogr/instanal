@@ -34,6 +34,15 @@ struct AppState {
     data_dir: PathBuf,
     pending: Arc<Mutex<Option<Archive>>>,
     collect_stop: Arc<Mutex<Option<PathBuf>>>,
+    browser: Arc<Mutex<Option<BrowserSession>>>,
+}
+
+/// One browser window shared by every capture run in this app session. The
+/// collector attaches to it over the DevTools protocol instead of launching a
+/// new browser, so login, 2FA and tabs survive between chat loads.
+struct BrowserSession {
+    child: std::process::Child,
+    endpoint: String,
 }
 
 #[derive(Serialize)]
@@ -167,6 +176,7 @@ mod capture_tests {
             data_dir: PathBuf::new(),
             pending: Arc::new(Mutex::new(Some(Archive::default()))),
             collect_stop: Arc::new(Mutex::new(Some(path.clone()))),
+            browser: Arc::new(Mutex::new(None)),
         };
         for command in [
             b"pause".as_slice(),
@@ -292,31 +302,6 @@ fn finish_preview(
     Ok(preview)
 }
 
-#[tauri::command]
-async fn choose_har(
-    app: tauri::AppHandle,
-    state: State<'_, AppState>,
-) -> Result<Option<Preview>, String> {
-    let pending = state.pending.clone();
-    tauri::async_runtime::spawn_blocking(move || {
-        *pending.lock().map_err(|_| "internal_error")? = None;
-        let Some(file) = app
-            .dialog()
-            .file()
-            .add_filter("Instagram HAR", &["har", "json"])
-            .blocking_pick_file()
-        else {
-            return Ok(None);
-        };
-        let path = file.into_path().map_err(|_| "cannot_open_file")?;
-        let file = File::open(path).map_err(|_| "cannot_open_file")?;
-        let archive = parse_har(BufReader::new(file)).map_err(|_| "invalid_har")?;
-        finish_preview(&pending, archive).map(Some)
-    })
-    .await
-    .map_err(|_| "internal_error".to_owned())?
-}
-
 fn find_collector(app: &tauri::AppHandle) -> Result<PathBuf, String> {
     if let Some(value) = std::env::var_os("INSTANAL_COLLECTOR") {
         let candidate = PathBuf::from(value);
@@ -371,6 +356,167 @@ fn node_binary(app: &tauri::AppHandle) -> PathBuf {
     PathBuf::from("node")
 }
 
+fn browser_candidates() -> Vec<PathBuf> {
+    let mut candidates = Vec::new();
+    if let Some(path) = std::env::var_os("INSTANAL_BROWSER_PATH") {
+        candidates.push(PathBuf::from(path));
+    }
+    #[cfg(target_os = "macos")]
+    {
+        candidates.push(PathBuf::from(
+            "/Applications/Yandex.app/Contents/MacOS/Yandex",
+        ));
+        candidates.push(PathBuf::from(
+            "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome",
+        ));
+    }
+    #[cfg(windows)]
+    {
+        if let Some(local) = std::env::var_os("LOCALAPPDATA") {
+            let base = PathBuf::from(local);
+            for browser in [
+                ["Yandex", "YandexBrowser", "Application", "browser.exe"],
+                ["Google", "Chrome", "Application", "chrome.exe"],
+            ] {
+                candidates.push(
+                    browser
+                        .iter()
+                        .fold(base.clone(), |path, part| path.join(part)),
+                );
+            }
+        }
+        for variable in ["ProgramFiles", "ProgramFiles(x86)"] {
+            if let Some(dir) = std::env::var_os(variable) {
+                let base = PathBuf::from(dir);
+                for browser in [
+                    ["Yandex", "YandexBrowser", "Application", "browser.exe"],
+                    ["Google", "Chrome", "Application", "chrome.exe"],
+                ] {
+                    candidates.push(
+                        browser
+                            .iter()
+                            .fold(base.clone(), |path, part| path.join(part)),
+                    );
+                }
+            }
+        }
+    }
+    candidates
+}
+
+fn read_devtools_endpoint(port_file: &Path) -> Option<String> {
+    let text = std::fs::read_to_string(port_file).ok()?;
+    let mut lines = text.lines();
+    let port: u16 = lines.next()?.trim().parse().ok()?;
+    let path = lines.next().map(str::trim).unwrap_or("");
+    if path.starts_with("/devtools/") {
+        Some(format!("ws://127.0.0.1:{port}{path}"))
+    } else {
+        Some(format!("http://127.0.0.1:{port}"))
+    }
+}
+
+fn ensure_browser(
+    profile: &Path,
+    slot: &Arc<Mutex<Option<BrowserSession>>>,
+) -> Result<String, String> {
+    let mut guard = slot.lock().map_err(|_| "internal_error")?;
+    if let Some(session) = guard.as_mut()
+        && matches!(session.child.try_wait(), Ok(None))
+    {
+        return Ok(session.endpoint.clone());
+    }
+    *guard = None;
+    let executable = browser_candidates()
+        .into_iter()
+        .find(|candidate| candidate.is_file())
+        .ok_or_else(|| "browser_unavailable".to_owned())?;
+    std::fs::create_dir_all(profile).map_err(|_| "browser_unavailable".to_owned())?;
+    let port_file = profile.join("DevToolsActivePort");
+    let _ = std::fs::remove_file(&port_file);
+    let mut command = Command::new(&executable);
+    command
+        .arg(format!("--user-data-dir={}", profile.display()))
+        .args([
+            "--remote-debugging-port=0",
+            "--no-first-run",
+            "--no-default-browser-check",
+            "--disable-session-crashed-bubble",
+            "--hide-crash-restore-bubble",
+            "--start-maximized",
+            "--disable-background-mode",
+            "--disable-backgrounding-occluded-windows",
+            "about:blank",
+        ])
+        .stdin(std::process::Stdio::null())
+        .stdout(std::process::Stdio::null())
+        .stderr(std::process::Stdio::null());
+    #[cfg(windows)]
+    {
+        use std::os::windows::process::CommandExt;
+        command.creation_flags(0x0800_0000);
+    }
+    let mut child = command
+        .spawn()
+        .map_err(|_| "browser_unavailable".to_owned())?;
+    let deadline = std::time::Instant::now() + std::time::Duration::from_secs(15);
+    let endpoint = loop {
+        if let Some(endpoint) = read_devtools_endpoint(&port_file) {
+            break endpoint;
+        }
+        if !matches!(child.try_wait(), Ok(None)) || std::time::Instant::now() >= deadline {
+            let _ = child.kill();
+            let _ = child.wait();
+            return Err("browser_unavailable".to_owned());
+        }
+        std::thread::sleep(std::time::Duration::from_millis(150));
+    };
+    *guard = Some(BrowserSession {
+        child,
+        endpoint: endpoint.clone(),
+    });
+    Ok(endpoint)
+}
+
+fn stop_browser(slot: &Arc<Mutex<Option<BrowserSession>>>) {
+    let session = slot.lock().ok().and_then(|mut guard| guard.take());
+    if let Some(mut session) = session {
+        let _ = session.child.kill();
+        let _ = session.child.wait();
+    }
+}
+
+/// Asks the shared browser to close gracefully so Chromium flushes cookies and
+/// the profile; falls back to a hard kill if it does not exit in time.
+fn close_browser(slot: &Arc<Mutex<Option<BrowserSession>>>) {
+    let session = slot.lock().ok().and_then(|mut guard| guard.take());
+    let Some(mut session) = session else {
+        return;
+    };
+    #[cfg(unix)]
+    {
+        let _ = Command::new("kill")
+            .arg("-TERM")
+            .arg(session.child.id().to_string())
+            .status();
+    }
+    #[cfg(windows)]
+    {
+        let _ = Command::new("taskkill")
+            .arg("/PID")
+            .arg(session.child.id().to_string())
+            .status();
+    }
+    for _ in 0..30 {
+        if matches!(session.child.try_wait(), Ok(Some(_))) {
+            return;
+        }
+        std::thread::sleep(std::time::Duration::from_millis(100));
+    }
+    let _ = session.child.kill();
+    let _ = session.child.wait();
+}
+
 #[tauri::command]
 async fn collect_history(
     app: tauri::AppHandle,
@@ -386,6 +532,7 @@ async fn collect_history(
     }
     let pending = state.pending.clone();
     let stop_slot = state.collect_stop.clone();
+    let browser_slot = state.browser.clone();
     let script = find_collector(&app)?;
     let node = node_binary(&app);
     let profile = app
@@ -421,89 +568,103 @@ async fn collect_history(
         ]);
         let run = || -> Result<BrowserCapture, String> {
             *pending.lock().map_err(|_| "internal_error")? = None;
-            let mut command = Command::new(&node);
-            command
-                .arg(&script)
-                .arg("--out")
-                .arg(&output)
-                .arg("--profile")
-                .arg(&profile)
-                .arg("--stop-file")
-                .arg(&stop_path)
-                .stdout(std::process::Stdio::piped())
-                .stderr(std::process::Stdio::null());
             if let Some(selection) = &selection {
                 let bytes = serde_json::to_vec(selection).map_err(|_| "invalid_selection")?;
                 std::fs::write(&selection_path, bytes).map_err(|_| "collector_failed")?;
-                command.arg("--selection").arg(&selection_path);
             }
-            #[cfg(windows)]
-            {
-                use std::os::windows::process::CommandExt;
-                command.creation_flags(0x0800_0000);
-            }
-            let mut child = command
-                .spawn()
-                .map_err(|_| "collector_unavailable".to_owned())?;
-            let Some(stdout) = child.stdout.take() else {
-                let _ = child.kill();
-                let _ = child.wait();
-                return Err("collector_failed".to_owned());
-            };
-            let progress_result = forward_progress(BufReader::new(stdout), |event| {
-                let _ = on_progress.send(event);
-            });
-            if progress_result.is_err() {
-                let _ = child.kill();
-            }
-            let result = child.wait();
-            let _ = std::fs::remove_file(&stop_path);
-            progress_result.map_err(|_| "collector_failed".to_owned())?;
-            let result = result.map_err(|_| "collector_unavailable".to_owned())?;
-            if !result.success() {
-                let _ = std::fs::remove_file(&output);
-                return Err(match result.code() {
-                    Some(3) => "browser_network_error".to_owned(),
-                    Some(4) => "browser_unavailable".to_owned(),
-                    Some(5) => "recording_empty".to_owned(),
-                    _ => "collector_failed".to_owned(),
+            let mut relaunched = false;
+            loop {
+                let endpoint = ensure_browser(&profile, &browser_slot)?;
+                let mut command = Command::new(&node);
+                command
+                    .arg(&script)
+                    .arg("--out")
+                    .arg(&output)
+                    .arg("--profile")
+                    .arg(&profile)
+                    .arg("--stop-file")
+                    .arg(&stop_path)
+                    .arg("--cdp")
+                    .arg(&endpoint)
+                    .stdout(std::process::Stdio::piped())
+                    .stderr(std::process::Stdio::null());
+                if selection.is_some() {
+                    command.arg("--selection").arg(&selection_path);
+                }
+                #[cfg(windows)]
+                {
+                    use std::os::windows::process::CommandExt;
+                    command.creation_flags(0x0800_0000);
+                }
+                let mut child = command
+                    .spawn()
+                    .map_err(|_| "collector_unavailable".to_owned())?;
+                let Some(stdout) = child.stdout.take() else {
+                    let _ = child.kill();
+                    let _ = child.wait();
+                    return Err("collector_failed".to_owned());
+                };
+                let progress_result = forward_progress(BufReader::new(stdout), |event| {
+                    let _ = on_progress.send(event);
+                });
+                if progress_result.is_err() {
+                    let _ = child.kill();
+                }
+                let result = child.wait();
+                let _ = std::fs::remove_file(&stop_path);
+                progress_result.map_err(|_| "collector_failed".to_owned())?;
+                let result = result.map_err(|_| "collector_unavailable".to_owned())?;
+                if !result.success() {
+                    let _ = std::fs::remove_file(&output);
+                    if result.code() == Some(6) && !relaunched {
+                        // The shared window was closed by the user; start it again once.
+                        relaunched = true;
+                        stop_browser(&browser_slot);
+                        continue;
+                    }
+                    return Err(match result.code() {
+                        Some(3) => "browser_network_error".to_owned(),
+                        Some(4) | Some(6) => "browser_unavailable".to_owned(),
+                        Some(5) => "recording_empty".to_owned(),
+                        _ => "collector_failed".to_owned(),
+                    });
+                }
+                let file = File::open(&output).map_err(|_| "collector_failed".to_owned())?;
+                let captured: CaptureFile =
+                    serde_json::from_reader(BufReader::new(file)).map_err(|_| "collector_failed")?;
+                let har = serde_json::to_vec(&captured.har).map_err(|_| "collector_failed")?;
+                let mut archive =
+                    parse_har(har.as_slice()).map_err(|_| "collector_failed".to_owned())?;
+                if let Some(selection) = &selection {
+                    restrict_capture(&mut archive, selection, &captured.outcomes);
+                }
+                let messages: Vec<_> = archive
+                    .conversations
+                    .values()
+                    .flat_map(|conversation| conversation.messages.values())
+                    .filter(|message| message.kind != instanal_core::archive::MessageKind::System)
+                    .collect();
+                let first_ms = messages.iter().map(|message| message.timestamp_ms).min();
+                let last_ms = messages.iter().map(|message| message.timestamp_ms).max();
+                let messages = messages.len();
+                let preview = if archive
+                    .conversations
+                    .values()
+                    .any(|item| !item.messages.is_empty())
+                {
+                    Some(finish_preview(&pending, archive)?)
+                } else {
+                    None
+                };
+                return Ok(BrowserCapture {
+                    preview,
+                    chats: captured.chats,
+                    outcomes: captured.outcomes,
+                    messages,
+                    first_ms,
+                    last_ms,
                 });
             }
-            let file = File::open(&output).map_err(|_| "collector_failed".to_owned())?;
-            let captured: CaptureFile =
-                serde_json::from_reader(BufReader::new(file)).map_err(|_| "collector_failed")?;
-            let har = serde_json::to_vec(&captured.har).map_err(|_| "collector_failed")?;
-            let mut archive =
-                parse_har(har.as_slice()).map_err(|_| "collector_failed".to_owned())?;
-            if let Some(selection) = &selection {
-                restrict_capture(&mut archive, selection, &captured.outcomes);
-            }
-            let messages: Vec<_> = archive
-                .conversations
-                .values()
-                .flat_map(|conversation| conversation.messages.values())
-                .filter(|message| message.kind != instanal_core::archive::MessageKind::System)
-                .collect();
-            let first_ms = messages.iter().map(|message| message.timestamp_ms).min();
-            let last_ms = messages.iter().map(|message| message.timestamp_ms).max();
-            let messages = messages.len();
-            let preview = if archive
-                .conversations
-                .values()
-                .any(|item| !item.messages.is_empty())
-            {
-                Some(finish_preview(&pending, archive)?)
-            } else {
-                None
-            };
-            Ok(BrowserCapture {
-                preview,
-                chats: captured.chats,
-                outcomes: captured.outcomes,
-                messages,
-                first_ms,
-                last_ms,
-            })
         };
         let result = run();
         if let Ok(mut slot) = stop_slot.lock() {
@@ -1003,7 +1164,7 @@ fn demo_data_dir() -> Option<PathBuf> {
 }
 
 fn main() {
-    tauri::Builder::default()
+    let app = tauri::Builder::default()
         .plugin(tauri_plugin_dialog::init())
         .plugin(tauri_plugin_opener::init())
         .plugin(tauri_plugin_updater::Builder::new().build())
@@ -1021,12 +1182,18 @@ fn main() {
                 data_dir: directory,
                 pending: Arc::new(Mutex::new(None)),
                 collect_stop: Arc::new(Mutex::new(None)),
+                browser: Arc::new(Mutex::new(None)),
             });
+            // macOS opens the app in native full screen by default; other
+            // platforms keep the configured maximized window.
+            #[cfg(target_os = "macos")]
+            if let Some(window) = app.get_webview_window("main") {
+                let _ = window.set_fullscreen(true);
+            }
             updates::spawn_auto_check(app.handle().clone());
             Ok(())
         })
         .invoke_handler(tauri::generate_handler![
-            choose_har,
             collect_history,
             stop_collect,
             pause_collect,
@@ -1055,6 +1222,43 @@ fn main() {
             updates::update_install,
             updates::set_update_auto_check
         ])
-        .run(tauri::generate_context!())
+        .build(tauri::generate_context!())
         .expect("Instanal could not start");
+    app.run(|handle, event| {
+        if let tauri::RunEvent::Exit = event {
+            let state = handle.state::<AppState>();
+            close_browser(&state.browser);
+        }
+    });
+}
+
+#[cfg(test)]
+mod browser_session_tests {
+    use super::*;
+
+    #[test]
+    fn reads_devtools_endpoint_from_active_port_file() {
+        let dir = std::env::temp_dir().join(format!(
+            "instanal-cdp-port-{}-{}",
+            std::process::id(),
+            std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .unwrap()
+                .as_nanos()
+        ));
+        std::fs::create_dir_all(&dir).unwrap();
+        let file = dir.join("DevToolsActivePort");
+        std::fs::write(&file, "50831\n/devtools/browser/abc-123").unwrap();
+        assert_eq!(
+            read_devtools_endpoint(&file).as_deref(),
+            Some("ws://127.0.0.1:50831/devtools/browser/abc-123")
+        );
+        std::fs::write(&file, "9222\n").unwrap();
+        assert_eq!(
+            read_devtools_endpoint(&file).as_deref(),
+            Some("http://127.0.0.1:9222")
+        );
+        assert_eq!(read_devtools_endpoint(&dir.join("missing")), None);
+        std::fs::remove_dir_all(&dir).unwrap();
+    }
 }

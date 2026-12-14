@@ -10,7 +10,7 @@ import { readFile, writeFile } from 'node:fs/promises';
 import { lookup } from 'node:dns/promises';
 import path from 'node:path';
 import { threadRoute, historyPage, validateSelection, stopReason, isOlderRequest, targetKey } from './history.mjs';
-import { openChat, capturePage, closeExtraBlankTabs } from './navigation.mjs';
+import { openChat, capturePage, closeExtraTabs, loginScreen } from './navigation.mjs';
 import { scrollHistory } from './scroll.mjs';
 import { HistoryProgress } from './progress.mjs';
 import { progressEvent } from './date-progress.mjs';
@@ -26,6 +26,7 @@ function argument(name, fallback) {
 
 const output = argument('--out');
 const profile = argument('--profile');
+const cdpUrl = argument('--cdp');
 const stopFile = argument('--stop-file');
 const startUrl = argument('--url', 'https://www.instagram.com/direct/inbox/');
 const selectionFile = argument('--selection');
@@ -76,8 +77,11 @@ function isGraphql(url) {
     && ['/api/graphql', '/api/graphql/', '/graphql/query', '/graphql/query/'].includes(parsed.pathname);
 }
 
-const executablePath = browserPath();
-if (!executablePath) {
+// In app-session mode Rust owns one long-lived browser window and passes its
+// DevTools endpoint with --cdp. Without it the collector launches and closes
+// its own browser, which keeps the standalone CLI behaviour.
+const executablePath = cdpUrl ? null : browserPath();
+if (!cdpUrl && !executablePath) {
   console.error('BROWSER_UNAVAILABLE: Яндекс Браузер или Chrome не найден');
   process.exit(4);
 }
@@ -99,31 +103,51 @@ if (!networkReady) {
 }
 
 let context;
-try {
-  context = await chromium.launchPersistentContext(profile, {
-    executablePath,
-    headless: false,
-    viewport: null,
-    chromiumSandbox: true,
-    args: [
-      '--start-maximized',
-      '--disable-background-mode',
-      '--disable-backgrounding-occluded-windows',
-    ],
-    acceptDownloads: false,
-  });
-} catch (error) {
-  console.error(`BROWSER_UNAVAILABLE: ${error.message}`);
-  process.exit(4);
+if (cdpUrl) {
+  try {
+    const browser = await chromium.connectOverCDP(cdpUrl);
+    context = browser.contexts()[0];
+    if (!context) throw new Error('CDP browser has no default context');
+  } catch (error) {
+    console.error(`BROWSER_UNAVAILABLE: ${String(error).split('\n')[0]}`);
+    process.exit(6);
+  }
+} else {
+  try {
+    context = await chromium.launchPersistentContext(profile, {
+      executablePath,
+      headless: false,
+      viewport: null,
+      chromiumSandbox: true,
+      args: [
+        '--start-maximized',
+        '--no-first-run',
+        '--no-default-browser-check',
+        '--disable-session-crashed-bubble',
+        '--hide-crash-restore-bubble',
+        '--disable-background-mode',
+        '--disable-backgrounding-occluded-windows',
+      ],
+      acceptDownloads: false,
+    });
+  } catch (error) {
+    console.error(`BROWSER_UNAVAILABLE: ${error.message}`);
+    process.exit(4);
+  }
 }
 
 let finished = false;
+let finishPromise = null;
 let resolveFinished;
 const finishedPromise = new Promise((resolve) => {
   resolveFinished = resolve;
 });
 
+// The persistent profile keeps the Instagram session only after a clean
+// browser shutdown, so a follow-up run must not start while it is flushing.
+// A shared app-session browser (--cdp) stays open between runs instead.
 async function closeBrowser() {
+  if (cdpUrl) return;
   await Promise.race([
     context.close().catch(() => {}),
     new Promise((resolve) => setTimeout(resolve, 5000)),
@@ -144,16 +168,25 @@ async function rememberChats() {
 }
 
 async function finish() {
-  if (finished) return;
+  if (finishPromise) return finishPromise;
   finished = true;
   captureCancelled.abort();
-  await rememberChats();
-  await Promise.race([
-    Promise.allSettled([...pendingResponses]),
-    new Promise((resolve) => setTimeout(resolve, 5000)),
-  ]);
-  resolveFinished();
-  void closeBrowser();
+  finishPromise = (async () => {
+    try {
+      await rememberChats();
+    } catch {
+      // The window may already be gone; the HAR still has the captured pages.
+    }
+    await Promise.race([
+      Promise.allSettled([...pendingResponses]),
+      new Promise((resolve) => setTimeout(resolve, 5000)),
+    ]);
+    // Resolve only after the profile is flushed, otherwise cookies of a fresh
+    // login never reach the disk and the next run asks for a code again.
+    await closeBrowser();
+    resolveFinished();
+  })();
+  return finishPromise;
 }
 
 context.on('close', finish);
@@ -264,7 +297,7 @@ if (!opened && !finished) {
   process.exit(3);
 }
 
-if (!finished) await closeExtraBlankTabs(context, page);
+if (!finished) await closeExtraTabs(context, page);
 
 console.error(
   'Instanal: войдите в Instagram, откройте нужный чат, прокрутите историю. Затем нажмите «Остановить запись» в приложении.',
@@ -280,6 +313,48 @@ const catalogWatch = setInterval(async () => {
   } finally { catalogBusy = false; }
 }, 1500);
 
+const LOGIN_WAIT_MS = 10 * 60 * 1000;
+const LOGIN_POLL_MS = 1000;
+
+// The user may need a password and a one-time code from an authenticator app.
+// Wait for that instead of closing the only window where the code can be typed.
+async function waitForLogin() {
+  const deadline = Date.now() + LOGIN_WAIT_MS;
+  reportProgress('login');
+  while (!finished && !halted) {
+    let waiting = false;
+    try {
+      waiting = loginScreen(page.url());
+    } catch {
+      // A closed page ends the run through finish(); treat it as not waiting.
+      waiting = false;
+    }
+    if (!waiting) return true;
+    if (Date.now() >= deadline) return false;
+    reportProgress(paused ? 'paused' : 'login');
+    await new Promise((resolve) => setTimeout(resolve, LOGIN_POLL_MS));
+  }
+  return false;
+}
+
+const MANUAL_CHAT_WAIT_MS = LOGIN_WAIT_MS;
+
+// The automatic inbox click can miss: the row may be lazy-rendered, the name
+// may be drawn differently, or Instagram keeps a non-thread URL. Once the
+// target's own history arrives, the chat is proven open by its source ID;
+// otherwise keep the window open and let the user click the chat.
+async function waitForManualChat() {
+  const deadline = Date.now() + MANUAL_CHAT_WAIT_MS;
+  reportProgress('manual');
+  while (!finished && !halted) {
+    if (active && active.ids.size > 0) return true;
+    if (Date.now() >= deadline) return false;
+    reportProgress(paused ? 'paused' : 'manual');
+    await new Promise((resolve) => setTimeout(resolve, LOGIN_POLL_MS));
+  }
+  return false;
+}
+
 async function loadSelected() {
   for (const [index, target] of selection.targets.entries()) {
     if (finished || halted) break;
@@ -288,9 +363,31 @@ async function loadSelected() {
     reportProgress('opening');
     let reason = 'stalled';
     try {
-      const route = await openChat(page, target, () => finished || Boolean(halted));
-      if (!route) {
-        reason = 'chat_unavailable';
+      let route = await openChat(page, target, () => finished || Boolean(halted));
+      let opened = Boolean(route);
+      if (!opened && !finished && !halted && loginScreen(page.url())) {
+        // Instagram redirected to a password / one-time-code / checkpoint
+        // screen. Hold the window open instead of ending the run in seconds.
+        const signedIn = await waitForLogin();
+        if (signedIn) {
+          route = await openChat(page, target, () => finished || Boolean(halted));
+          opened = Boolean(route);
+        } else {
+          reason = 'login_required';
+        }
+      }
+      if (!opened && reason !== 'login_required' && !finished && !halted) {
+        // Auto-open failed. History of this exact source ID (captured right
+        // now or earlier) proves the right chat is already loading; otherwise
+        // ask the user to click the chat in the open window.
+        if (active.ids.size === 0) await waitForManualChat();
+        if (active.ids.size > 0) {
+          opened = true;
+          route = threadRoute(page.url());
+        }
+      }
+      if (!opened) {
+        if (reason === 'stalled') reason = 'chat_unavailable';
       } else {
       let previousCount = 0;
       let lastProgress = Date.now();
@@ -301,8 +398,10 @@ async function loadSelected() {
           lastProgress = Date.now();
           continue;
         }
-        if (!threadRoute(page.url())) { reason = 'login_required'; break; }
-        if (threadRoute(page.url()) !== route) { reason = 'navigation_changed'; break; }
+        if (loginScreen(page.url())) { reason = 'login_required'; break; }
+        // Route-only targets rely on the URL. Source-identified targets are
+        // verified by GraphQL ID, so an unfamiliar URL without a route is fine.
+        if (route && threadRoute(page.url()) !== route) { reason = 'navigation_changed'; break; }
         const reached = stopReason(active, selection.from_ms);
         if (reached) { reason = reached; break; }
         if (active.ids.size > previousCount) lastProgress = Date.now();

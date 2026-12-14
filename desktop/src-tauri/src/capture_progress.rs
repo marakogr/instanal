@@ -7,6 +7,8 @@ use serde::{Deserialize, Serialize};
 pub enum Phase {
     Opening,
     Loading,
+    Login,
+    Manual,
     Paused,
     Complete,
     Partial,
@@ -159,5 +161,21 @@ mod tests {
         assert_eq!(events.len(), 1);
         assert_eq!(events[0].phase, Phase::Paused);
         assert_eq!(events[0].messages, 124);
+    }
+
+    #[test]
+    fn accepts_login_and_manual_chat_wait_without_calling_them_complete() {
+        for (wire, expected) in [("login", Phase::Login), ("manual", Phase::Manual)] {
+            let mut input = event();
+            input["phase"] = json!(wire);
+            input["percent"] = json!(null);
+            input["start_ms"] = json!(null);
+            input["oldest_ms"] = json!(null);
+            let mut events = Vec::new();
+            forward_progress(input.to_string().as_bytes(), |event| events.push(event)).unwrap();
+            assert_eq!(events.len(), 1);
+            assert_eq!(events[0].phase, expected);
+            assert_eq!(events[0].percent, None);
+        }
     }
 }
