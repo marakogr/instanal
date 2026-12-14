@@ -64,9 +64,10 @@ test('sidebar order, icon-free Add data, source selection and empty-state action
     )
     .toBe('1');
   await add.click();
-  await page.getByRole('menuitem', { name: 'Из файла', exact: true }).click();
-  await expect.poll(() => commands(page, 'choose_har')).toHaveLength(1);
-  expect(await commands(page, 'collect_history')).toHaveLength(0);
+  await expect.poll(() => commands(page, 'collect_history')).toHaveLength(1);
+  await expect(
+    page.getByRole('radiogroup', { name: 'Чат для загрузки' }),
+  ).toBeVisible();
   await page.goto('/e2e/fixtures/dashboard.html?empty');
   await expect(
     page

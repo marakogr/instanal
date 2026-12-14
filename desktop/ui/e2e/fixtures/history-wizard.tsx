@@ -9,7 +9,7 @@ import type {
   CaptureProgress,
   HistorySelection,
 } from '../../src/data/native';
-import { theme } from '../../src/app/theme';
+import { darkTheme } from '../../src/app/theme';
 import '../../src/fonts.css';
 import '../../src/styles.css';
 
@@ -151,7 +151,7 @@ function Fixture() {
   const [open, setOpen] = useState(true);
   const [view, setView] = useState('Дашборд');
   return (
-    <FluentProvider theme={theme}>
+    <FluentProvider theme={darkTheme}>
       <main>
         <h1>{view}</h1>
       </main>

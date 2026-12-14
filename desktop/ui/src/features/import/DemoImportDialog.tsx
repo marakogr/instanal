@@ -194,7 +194,7 @@ export function DemoImportDialog({
     );
   } else if (stage === 'done') {
     actions = (
-      <div className="history-loading-actions">
+      <div className="history-loading-actions history-loading-actions--row">
         <button className="history-primary" onClick={viewStatistics}>
           {t('demo.viewStats')}
         </button>

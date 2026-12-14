@@ -296,6 +296,16 @@
   flex-direction: column;
   gap: 10px;
 }
+.history-loading-actions--row {
+  flex-direction: row;
+  flex-wrap: wrap;
+}
+.history-loading-actions--row > button {
+  flex: 1 1 0;
+  width: auto;
+  padding-inline: 10px;
+  white-space: nowrap;
+}
 .history-danger {
   color: #ed4956;
   font-weight: 600;

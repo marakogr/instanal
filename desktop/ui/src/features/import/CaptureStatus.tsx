@@ -1,6 +1,5 @@
 import { Info20Regular } from '@fluentui/react-icons';
 import type { CaptureProgress } from '../../data/native';
-import { ChatAvatar } from './ChatAvatar';
 import { readableDate } from './history-period';
 import './CaptureStatus.css';
 import './history-wizard.css';
@@ -22,6 +21,8 @@ function titleFor({ mode, progress, stopping }: CaptureStatusProps): string {
   if (progress?.phase === 'complete') return 'История чата загружена';
   if (progress?.phase === 'partial') return 'Загружена часть истории';
   if (progress?.phase === 'opening') return 'Открываем переписку';
+  if (progress?.phase === 'login') return 'Ждём вход в Instagram';
+  if (progress?.phase === 'manual') return 'Откройте чат в браузере';
   if (progress?.phase === 'paused') return 'Загрузка приостановлена';
   return 'Загружаем историю';
 }
@@ -32,7 +33,6 @@ export function CaptureStatus(props: CaptureStatusProps) {
     progress,
     chatName,
     stopping = false,
-    group = false,
     fromMs,
     untilMs,
   } = props;
@@ -91,16 +91,27 @@ export function CaptureStatus(props: CaptureStatusProps) {
             strokeDashoffset={circumference * (1 - (percent ?? 24) / 100)}
           />
         </svg>
-        <span className="capture-status__portrait">
-          <ChatAvatar name={chatName ?? 'Instagram'} group={group} />
+        <span className="capture-status__value" aria-hidden="true">
+          {percent === null ? '…' : `${percent}%`}
         </span>
       </div>
       <div className="capture-status__content">
         <h3 className="capture-status__title">{chatName ?? title}</h3>
         {mode === 'history' && (
           <p className="capture-status__summary">
-            Чат 1 из 1
-            {percent === null ? ' · открываем…' : ` · примерно ${percent}%`}
+            {progress?.phase === 'login' ? (
+              'Ждём вход'
+            ) : progress?.phase === 'manual' ? (
+              'Откройте чат вручную'
+            ) : (
+              <>
+                Загружено сообщений:{' '}
+                <strong>
+                  {(progress?.messages ?? 0).toLocaleString('ru-RU')}
+                </strong>
+                <span className="capture-status__pulse" aria-hidden="true" />
+              </>
+            )}
           </p>
         )}
         {mode === 'discovery' && (
@@ -114,17 +125,24 @@ export function CaptureStatus(props: CaptureStatusProps) {
             {period && (
               <p className="capture-status__period">Период: {period}</p>
             )}
-            <p className="capture-status__count">
-              Загружено сообщений:{' '}
-              <strong>
-                {(progress?.messages ?? 0).toLocaleString('ru-RU')}
-              </strong>
-              <span className="capture-status__pulse" aria-hidden="true" />
-            </p>
-            <p className="history-browser-warning">
-              <Info20Regular aria-hidden="true" />
-              <span>Не переключайте чаты в открытом браузере.</span>
-            </p>
+            {progress?.phase === 'login' && (
+              <p className="capture-status__text">
+                Instagram просит вход или код подтверждения. Войдите в
+                открывшемся браузере — загрузка продолжится сама.
+              </p>
+            )}
+            {progress?.phase === 'manual' && (
+              <p className="capture-status__text">
+                Автоматически открыть чат не удалось. Нажмите на нужный чат в
+                открытом окне браузера — загрузка начнётся сама.
+              </p>
+            )}
+            {progress?.phase !== 'login' && progress?.phase !== 'manual' && (
+              <p className="history-browser-warning">
+                <Info20Regular aria-hidden="true" />
+                <span>Не переключайте чаты в открытом браузере.</span>
+              </p>
+            )}
           </>
         )}
         {stopping && (

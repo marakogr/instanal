@@ -23,7 +23,6 @@ vi.mock('../../data/native', () => ({
     resumeCollect: vi.fn(),
     discardPreview: vi.fn(),
     importSelected: vi.fn(),
-    chooseHar: vi.fn(),
   },
 }));
 afterEach(() => {
@@ -153,9 +152,13 @@ describe('history wizard', () => {
     fireEvent.click(
       screen.getByRole('button', { name: 'Открыть загрузку истории' }),
     );
-    expect(screen.getByText('Чат 1 из 1 · примерно 50%')).toBeTruthy();
+    expect(screen.getByText('50%')).toBeTruthy();
     await act(async () => flow.finish(complete));
     await screen.findByText('Готово');
+    expect(
+      screen.getByRole('button', { name: 'Посмотреть статистику' })
+        .parentElement?.className,
+    ).toContain('history-loading-actions--row');
     expect(native.collectHistory).toHaveBeenCalledTimes(2);
     expect(native.importSelected).toHaveBeenCalledWith(['opaque']);
     expect(flow.imported).toHaveBeenCalledOnce();
@@ -242,6 +245,30 @@ describe('history wizard', () => {
     await screen.findByText('Загрузка завершена не полностью');
     expect(native.importSelected).not.toHaveBeenCalled();
     expect(screen.queryByText('Готово')).toBeNull();
+  });
+
+  it('names a login checkpoint instead of blaming the period and offers a retry', async () => {
+    const flow = setup();
+    await start();
+    await act(async () =>
+      flow.finish({
+        chats: [],
+        preview: null,
+        outcomes: [
+          {
+            target_key: 'route:/direct/t/123/',
+            source_id: null,
+            reason: 'login_required',
+            messages: 0,
+          },
+        ],
+      }),
+    );
+    await screen.findByText(/Instagram запросил вход или код подтверждения/);
+    expect(screen.queryByText(/В выбранном периоде пока нет/)).toBeNull();
+    expect(
+      screen.getByRole('button', { name: 'Повторить загрузку' }),
+    ).toBeTruthy();
   });
 
   it('does not auto-save if completion races with the user choosing to stop', async () => {

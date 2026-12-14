@@ -26,7 +26,8 @@ it('shows the selected period once, the counter and the warning without duplicat
     />,
   );
   expect(screen.getByText('Шаг 3 из 3')).toBeTruthy();
-  expect(screen.getByText('Чат 1 из 1 · примерно 1%')).toBeTruthy();
+  expect(screen.getByText('1%')).toBeTruthy();
+  expect(screen.getByText(/Загружено сообщений:/)).toBeTruthy();
   expect(screen.getByText('124')).toBeTruthy();
   expect(
     screen.getByText(/Период: 1 января 2026 г\. — 10 декабря 2026 г\./),
@@ -42,6 +43,43 @@ it('shows the selected period once, the counter and the warning without duplicat
   );
 });
 
+it('explains a pending login instead of showing a stalled counter', () => {
+  render(
+    <CaptureStatus
+      mode="history"
+      progress={{ ...progress, phase: 'login', percent: null }}
+    />,
+  );
+  expect(screen.getByText('Ждём вход в Instagram')).toBeTruthy();
+  expect(screen.getByText('Ждём вход')).toBeTruthy();
+  expect(
+    screen.getByText(/Войдите в открывшемся браузере/),
+  ).toBeTruthy();
+  expect(
+    screen.queryByText(/Не переключайте чаты в открытом браузере/),
+  ).toBeNull();
+  expect(screen.getByRole('progressbar').hasAttribute('aria-valuenow')).toBe(
+    false,
+  );
+});
+
+it('asks to open the chat manually when automatic opening failed', () => {
+  render(
+    <CaptureStatus
+      mode="history"
+      progress={{ ...progress, phase: 'manual', percent: null }}
+      chatName="Друг"
+    />,
+  );
+  expect(
+    screen.getByText('Откройте чат вручную'),
+  ).toBeTruthy();
+  expect(screen.getByText(/Нажмите на нужный чат/)).toBeTruthy();
+  expect(
+    screen.queryByText(/Не переключайте чаты в открытом браузере/),
+  ).toBeNull();
+});
+
 it('keeps an opening collection indeterminate', () => {
   render(
     <CaptureStatus
@@ -52,6 +90,7 @@ it('keeps an opening collection indeterminate', () => {
   expect(screen.getByRole('progressbar').hasAttribute('aria-valuenow')).toBe(
     false,
   );
+  expect(screen.getByText('…')).toBeTruthy();
 });
 
 it('does not display 100% for a cancelled collection', () => {

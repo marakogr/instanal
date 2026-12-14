@@ -8,10 +8,12 @@ body,
 }
 html,
 body {
+  overflow: hidden;
   scrollbar-width: none;
 }
 body::-webkit-scrollbar,
 .friend-nav::-webkit-scrollbar,
+.main-content::-webkit-scrollbar,
 .modal-content::-webkit-scrollbar {
   width: 0;
   height: 0;
@@ -29,7 +31,9 @@ select {
   font: inherit;
 }
 .app-provider {
-  min-height: 100vh;
+  height: 100%;
+  min-height: 0;
+  overflow: hidden;
 }
 .app-provider.app-provider {
   background: #111111;
@@ -44,20 +48,26 @@ select {
 .app-shell {
   display: grid;
   grid-template-columns: 320px minmax(0, 1fr);
-  min-height: 100vh;
+  height: 100%;
+  min-height: 0;
+  overflow: hidden;
 }
 
 /* ---- Sidebar: Instagram-like column ---- */
 .sidebar {
   background: #111111;
   border-right: 1px solid #262626;
-  padding: 24px 12px 12px;
+  padding: calc(24px + env(safe-area-inset-top, 0px)) 12px
+    calc(12px + env(safe-area-inset-bottom, 0px));
   display: flex;
   flex-direction: column;
   gap: 20px;
-  height: 100vh;
-  position: sticky;
-  top: 0;
+  height: 100%;
+  min-height: 0;
+  /* Menus anchored in the sidebar must be able to overflow the column. */
+  overflow: visible;
+  position: relative;
+  z-index: 3;
 }
 .brand {
   display: flex;
@@ -196,6 +206,11 @@ select {
 /* ---- Main conversation ---- */
 .main-content {
   min-width: 0;
+  min-height: 0;
+  height: 100%;
+  overflow-x: hidden;
+  overflow-y: auto;
+  scrollbar-width: none;
   background: #151515;
 }
 .conversation {
@@ -393,6 +408,7 @@ td.nowrap {
   justify-content: center;
   gap: 12px;
   min-height: calc(100vh - 40px);
+  min-height: calc(100dvh - 40px);
   text-align: center;
   padding: 40px;
 }
@@ -593,6 +609,7 @@ body.modal-open .app-shell {
   flex-direction: column;
   width: min(600px, 100%);
   max-height: calc(100vh - 48px);
+  max-height: calc(100dvh - 48px);
   overflow: hidden;
   padding: 24px;
   border: 1px solid #333333;
@@ -729,7 +746,9 @@ body.modal-open .app-shell {
 .sidebar-footer .action-menu {
   flex: none;
 }
-.sidebar-footer .action-menu > .ui-button {
+.sidebar-footer .action-menu > .ui-button,
+.sidebar-footer-actions > .ui-button {
+  flex: none;
   width: 40px;
   min-height: 40px;
   padding: 8px;
@@ -773,12 +792,19 @@ body.modal-open .app-shell {
 @media (max-width: 760px) {
   .app-shell {
     grid-template-columns: minmax(0, 1fr);
+    height: auto;
+    min-height: 100%;
+    overflow: visible;
   }
   .sidebar {
     height: auto;
-    position: static;
+    overflow: visible;
     border-right: 0;
     border-bottom: 1px solid #262626;
+  }
+  .main-content {
+    height: auto;
+    overflow: visible;
   }
   .friend-nav {
     max-height: 240px;

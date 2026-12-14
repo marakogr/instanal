@@ -730,13 +730,17 @@
   font-size: 12px;
   border-radius: 7px;
 }
+.sidebar-footer-actions > .ui-button.ui-button--icon,
 .sidebar-footer-actions .action-menu > .ui-button.ui-button--icon {
+  flex: none;
+  justify-content: center;
   width: 28px;
   height: 28px;
   min-height: 28px;
   padding: 4px;
   border-radius: 7px;
 }
+.sidebar-footer-actions > .ui-button.ui-button--icon svg,
 .sidebar-footer-actions .action-menu > .ui-button.ui-button--icon svg {
   width: 16px;
   height: 16px;

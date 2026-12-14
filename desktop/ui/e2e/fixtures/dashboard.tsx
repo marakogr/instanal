@@ -105,7 +105,6 @@ mockIPC((command, args) => {
           };
     case 'save_ai_settings':
     case 'clear_ai_settings':
-    case 'choose_har':
     case 'discard_preview':
       return null;
     case 'analyze_conversation':

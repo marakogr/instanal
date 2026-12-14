@@ -11,7 +11,7 @@ import { ActionMenu } from './ActionMenu';
 import { I18nProvider } from '../i18n';
 
 afterEach(cleanup);
-it('Add data has no icon or HAR label and exposes two explicit sources', () => {
+it('Add data is a single button that opens the Instagram import popup directly', () => {
   const choose = vi.fn();
   render(
     <I18nProvider>
@@ -21,9 +21,9 @@ it('Add data has no icon or HAR label and exposes two explicit sources', () => {
   const button = screen.getByRole('button', { name: 'Добавить данные' });
   expect(button.querySelector('svg')).toBeNull();
   expect(button.textContent).not.toContain('HAR');
+  expect(button.getAttribute('aria-haspopup')).toBeNull();
   fireEvent.click(button);
-  fireEvent.click(screen.getByRole('menuitem', { name: 'Из файла' }));
-  expect(choose).toHaveBeenCalledWith('file');
+  expect(choose).toHaveBeenCalledWith('instagram');
   expect(screen.queryByRole('menu')).toBeNull();
 });
 

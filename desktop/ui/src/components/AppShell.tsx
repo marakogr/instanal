@@ -146,7 +146,7 @@ export function AppShell({
               <Settings20Regular aria-hidden="true" />
               {t('nav.settings')}
             </button>
-            <AddDataMenu onChoose={onImport} compact upwards primary={false} />
+            <AddDataMenu onChoose={onImport} compact primary={false} />
           </div>
         </div>
       </aside>

@@ -10,6 +10,7 @@ import {
   type BrowserCapture,
   type HistorySelection,
   type CaptureProgress,
+  type LoadOutcome,
 } from '../../data/native';
 import {
   BrowserHistoryPicker,
@@ -64,7 +65,7 @@ function captureComplete(data: BrowserCapture | null): boolean {
 function errorText(reason: unknown): string {
   switch (String(reason)) {
     case 'collector_unavailable':
-      return 'Не найден встроенный сборщик истории. Импортируйте HAR-файл вручную или переустановите приложение.';
+      return 'Не найден встроенный сборщик истории. Переустановите приложение.';
     case 'browser_unavailable':
       return 'Не удалось открыть браузер. Нужен Яндекс Браузер или Chrome.';
     case 'browser_network_error':
@@ -75,14 +76,37 @@ function errorText(reason: unknown): string {
       return 'Загрузка уже идёт. Сначала вернитесь к ней.';
     case 'invalid_selection':
       return 'Выберите один чат и проверьте даты.';
-    case 'invalid_har':
-      return 'Не удалось прочитать файл. Нужен HAR с содержимым ответов.';
-    case 'no_message_events':
-      return 'В файле не найдено сообщений.';
     case 'backup_write_failed':
       return 'Не удалось сохранить резервную копию. Проверьте папку и права.';
     default:
       return 'Не удалось выполнить действие. Ранее сохранённые сообщения не затронуты; попробуйте ещё раз.';
+  }
+}
+
+// An empty capture is not always an empty period: a login checkpoint, a closed
+// browser or a rate limit has its own cause and its own next step.
+function previewError(outcomes: LoadOutcome[] | undefined): string {
+  const reason =
+    outcomes?.find((item) => item.reason !== 'cancelled')?.reason ?? '';
+  switch (reason) {
+    case 'login_required':
+      return 'Instagram запросил вход или код подтверждения, но войти не удалось. Войдите в открывшемся браузере и повторите загрузку.';
+    case 'chat_unavailable':
+      return 'Чат не открылся автоматически и не был открыт вручную. Повторите загрузку и при необходимости откройте чат в окне браузера.';
+    case 'rate_limited':
+      return 'Instagram ограничил запросы. Подождите несколько минут и повторите загрузку.';
+    case 'server_error':
+      return 'Instagram вернул ошибку сервера. Повторите загрузку позже.';
+    case 'browser_error':
+      return 'Браузер закрылся до окончания загрузки. Повторите и не закрывайте окно.';
+    case 'size_limit':
+      return 'Загрузка упёрлась в лимит объёма. Выберите период короче.';
+    case 'navigation_changed':
+      return 'В браузере открылся другой чат, поэтому загрузка остановилась. Повторите, не переключая чаты.';
+    case 'identity_mismatch':
+      return 'Открытый чат не совпал с выбранным — сообщения не сохранены. Повторите загрузку.';
+    default:
+      return 'В выбранном периоде пока нет загруженных сообщений. Можно выбрать другой период или повторить загрузку.';
   }
 }
 
@@ -122,9 +146,7 @@ export function ImportDialog({
     if (!isDesktop()) return;
     if (collecting || busy || stage === 'review' || stage === 'manual') return;
     preferredChat.current = request.conversation ?? null;
-    if (request.source === 'file') {
-      void chooseFile();
-    } else if (request.conversation) {
+    if (request.conversation) {
       setChats([request.conversation]);
       setPreview(null);
       setCaptured(null);
@@ -266,10 +288,7 @@ export function ImportDialog({
           await persist(data, data.preview, ids, !complete);
         } else {
           setStage('review');
-          if (!data.preview)
-            setError(
-              'В выбранном периоде пока нет загруженных сообщений. Можно выбрать другой период или повторить загрузку.',
-            );
+          if (!data.preview) setError(previewError(data.outcomes));
         }
       }
     } catch (reason) {
@@ -363,24 +382,6 @@ export function ImportDialog({
       setPreview(null);
       setCaptured(null);
       setStage(chats.length ? 'pick' : 'intro');
-    } catch (reason) {
-      setError(errorText(reason));
-    } finally {
-      setBusy(false);
-    }
-  }
-
-  async function chooseFile() {
-    setBusy(true);
-    setError(null);
-    try {
-      const next = await native.chooseHar();
-      if (next) {
-        setPreview(next);
-        setCaptured(null);
-        setSelected([]);
-        setStage('manual');
-      }
     } catch (reason) {
       setError(errorText(reason));
     } finally {
@@ -544,17 +545,6 @@ export function ImportDialog({
         >
           Загрузить из браузера
         </button>
-        <details className="history-other">
-          <summary>Уже есть файл с историей?</summary>
-          <p>Можно импортировать HAR-файл, сохранённый ранее.</p>
-          <button
-            className="history-link"
-            disabled={busy}
-            onClick={() => void chooseFile()}
-          >
-            Выбрать файл
-          </button>
-        </details>
       </div>
     );
   }
@@ -584,7 +574,7 @@ export function ImportDialog({
       );
     } else if (stage === 'paused') {
       actions = (
-        <div className="history-loading-actions">
+        <div className="history-loading-actions history-loading-actions--row">
           <button
             className="history-primary"
             disabled={busy}
@@ -610,7 +600,7 @@ export function ImportDialog({
       );
     } else {
       actions = (
-        <div className="history-loading-actions">
+        <div className="history-loading-actions history-loading-actions--row">
           <button
             className="history-secondary"
             onClick={() => onOpenChange(false)}
@@ -629,7 +619,7 @@ export function ImportDialog({
     }
   } else if (stage === 'review') {
     actions = (
-      <div className="history-loading-actions">
+      <div className="history-loading-actions history-loading-actions--row">
         {preview && (
           <button
             className="history-primary"
@@ -637,6 +627,15 @@ export function ImportDialog({
             onClick={() => void saveReview()}
           >
             Сохранить загруженное
+          </button>
+        )}
+        {!preview && (
+          <button
+            className="history-primary"
+            disabled={busy || !selection}
+            onClick={() => void collect(selection ?? undefined)}
+          >
+            Повторить загрузку
           </button>
         )}
         <button
@@ -670,7 +669,7 @@ export function ImportDialog({
     );
   } else if (stage === 'done') {
     actions = (
-      <div className="history-loading-actions">
+      <div className="history-loading-actions history-loading-actions--row">
         <button
           className="history-primary"
           onClick={() => void viewStatistics()}

@@ -39,10 +39,14 @@
 .capture-status__ring--waiting .capture-status__svg {
   animation: capture-status-spin 1.3s linear infinite;
 }
-.capture-status__portrait .history-avatar {
-  width: 72px;
-  height: 72px;
+.capture-status__value {
+  position: relative;
+  z-index: 1;
+  color: #f5f5f5;
   font-size: 24px;
+  font-weight: 600;
+  line-height: 1;
+  font-variant-numeric: tabular-nums;
 }
 .capture-status__content {
   min-width: 0;
@@ -90,17 +94,16 @@
   margin: 6px 0 22px;
   font-size: 14px;
   color: #a8a8a8;
+  font-variant-numeric: tabular-nums;
+}
+.capture-status__summary strong {
+  color: #f5f5f5;
+  font-size: 15px;
 }
 .capture-status__period {
   margin: 0 0 8px;
   font-size: 13px;
   color: #d5d5d5;
-}
-.capture-status__count {
-  margin: 0 0 10px;
-  font-size: 15px;
-  color: #f5f5f5;
-  font-variant-numeric: tabular-nums;
 }
 .capture-status__pulse {
   display: inline-block;

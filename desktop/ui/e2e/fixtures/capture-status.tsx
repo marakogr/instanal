@@ -2,14 +2,14 @@ import { createRoot } from 'react-dom/client';
 import { FluentProvider } from '@fluentui/react-components';
 import { CaptureStatus } from '../../src/features/import/CaptureStatus';
 import { Modal } from '../../src/components/Modal';
-import { theme } from '../../src/app/theme';
+import { darkTheme } from '../../src/app/theme';
 import '../../src/fonts.css';
 import '../../src/styles.css';
 
 const root = document.getElementById('root');
 if (!root) throw new Error('Missing fixture root');
 createRoot(root).render(
-  <FluentProvider theme={theme}>
+  <FluentProvider theme={darkTheme}>
     <Modal
       open
       title="Загрузить историю"

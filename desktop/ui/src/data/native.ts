@@ -51,7 +51,14 @@ export interface BrowserCapture {
 export interface CaptureProgress {
   chat_index: number;
   chat_total: number;
-  phase: 'opening' | 'loading' | 'paused' | 'complete' | 'partial';
+  phase:
+    | 'opening'
+    | 'loading'
+    | 'login'
+    | 'manual'
+    | 'paused'
+    | 'complete'
+    | 'partial';
   start_ms: number | null;
   oldest_ms: number | null;
   from_ms: number;
@@ -248,7 +255,6 @@ export interface AnalysisRecord {
 }
 
 export const native = {
-  chooseHar: () => invoke<Preview | null>('choose_har'),
   collectHistory: (
     selection?: HistorySelection,
     onProgress?: (progress: CaptureProgress) => void,
