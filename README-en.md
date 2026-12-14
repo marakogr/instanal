@@ -68,7 +68,7 @@ tool: it reads only the export you choose and cannot open someone else's account
 
 | Area | What you get |
 | --- | --- |
-| **Import** | Instagram HAR/JSON, guided capture through a separate browser profile, manual file import, re-import without duplicates. |
+| **Import** | Guided capture through a separate browser profile, re-import without duplicates. |
 | **Chats** | Conversation list with avatar, name and username; personal and group chats; search. |
 | **Overview** | Every enabled chart and stat: Reels, reactions, balance, peaks, active days, averages. |
 | **Messages** | Bubbles, dates, attachments, links and reactions; system events are not shown as Reels. |
@@ -125,15 +125,14 @@ npm --prefix desktop/ui run build
 
 ## Your first chat
 
-1. Click **Add data** and choose Instagram or a file.
-2. For a file, pick the HAR/JSON you saved yourself; for the browser, the app
-   opens a separate profile and asks you to sign in to Instagram.
-3. Pick one chat and a period, then save the selection.
+1. Click **+** in the sidebar: the app opens a separate browser profile and
+   asks you to sign in to Instagram.
+2. Wait for the chat list and press **Stop recording**.
+3. Pick one chat and a period, then press **Load 1 chat**.
 4. Open the card: charts are already computed from the local database.
 
-The source HAR is never modified. Re-import updates known records without
-deleting saved attachments or reactions. A conversation can be removed from the
-local database without touching the export file.
+Re-import updates known records without deleting saved attachments or
+reactions. A conversation can be removed from the local database.
 
 ## Privacy
 
