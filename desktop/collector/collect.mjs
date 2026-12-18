@@ -30,7 +30,15 @@ const cdpUrl = argument('--cdp');
 const stopFile = argument('--stop-file');
 const startUrl = argument('--url', 'https://www.instagram.com/direct/inbox/');
 const selectionFile = argument('--selection');
-const selection = selectionFile ? validateSelection(JSON.parse(await readFile(selectionFile, 'utf8'))) : null;
+let selection = null;
+if (selectionFile) {
+  try {
+    selection = validateSelection(JSON.parse(await readFile(selectionFile, 'utf8')));
+  } catch {
+    console.error('COLLECTOR_ERROR: invalid_selection');
+    process.exit(7);
+  }
+}
 const chats = new Map();
 const outcomes = [];
 let active = null;
@@ -40,6 +48,15 @@ const pendingResponses = new Set();
 let halted = null;
 let paused = false;
 const captureCancelled = new AbortController();
+
+// Unexpected runtime errors are retried once by the app and reported by a
+// stable code; never print page content, URLs or identifiers to stderr.
+function fatalError(kind, error) {
+  console.error(`COLLECTOR_ERROR: ${kind}: ${String(error?.name ?? 'Error')}`);
+  process.exit(10);
+}
+process.on('uncaughtException', (error) => fatalError('uncaught', error));
+process.on('unhandledRejection', (error) => fatalError('rejection', error));
 
 function reportProgress(phase, reason = null) {
   if (!selection || !active) return;
@@ -267,7 +284,13 @@ context.on('response', (response) => {
   void task.finally(() => pendingResponses.delete(task));
 });
 
-const page = await capturePage(context);
+let page;
+try {
+  page = await capturePage(context);
+} catch (error) {
+  console.error(`COLLECTOR_ERROR: browser_startup: ${String(error?.name ?? 'Error')}`);
+  process.exit(6);
+}
 page.on('close', finish);
 
 let opened = false;

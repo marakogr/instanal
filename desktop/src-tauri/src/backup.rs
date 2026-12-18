@@ -109,7 +109,9 @@ fn extract_snapshot(source: &Path, destination: &Path) -> Result<(), String> {
 mod tests {
     use super::*;
     use instanal_core::archive::{Conversation, ConversationInfo, Message, MessageKind};
-    use instanal_core::store::NewAnalysis;
+    use instanal_core::store::{
+        NewAnalysis, NewReelAnalysis, NewReelContent, NewReelRun, ReelRunUpdate, ReelStatus,
+    };
     use std::collections::BTreeMap;
 
     fn database(directory: &Path) -> (PathBuf, String) {
@@ -133,6 +135,7 @@ mod tests {
             kind: MessageKind::Text,
             shared_url: None,
             reactions: vec![],
+            reply_to_id: None,
         };
         let mut messages = BTreeMap::new();
         messages.insert(message.id.clone(), message);
@@ -202,6 +205,140 @@ mod tests {
         assert_eq!(result.added, 0);
         assert_eq!(result.unchanged, 1);
         assert_eq!(Store::open(&target).unwrap().stats().unwrap().analyses, 1);
+        let _ = fs::remove_dir_all(directory);
+    }
+
+    #[test]
+    fn backup_restores_reel_classification_and_runs_idempotently() {
+        let directory = temporary_directory();
+        fs::create_dir_all(&directory).unwrap();
+        let (source, chat_id) = database(&directory);
+        {
+            let mut store = Store::open(&source).unwrap();
+            let tags = vec!["#demo".to_owned()];
+            store
+                .save_reel_content(NewReelContent {
+                    code: "AAA",
+                    author: Some("demo_author"),
+                    caption: Some("demo caption"),
+                    hashtags: &tags,
+                    likes: Some(10),
+                    comments: Some(2),
+                    posted_at_ms: Some(1_700_000_000_000),
+                    duration_ms: Some(45_000),
+                    has_audio: true,
+                    transcript: Some("demo transcript"),
+                    transcript_lang: Some("ru"),
+                    asr_seconds: Some(1.5),
+                    status: ReelStatus::Ok,
+                })
+                .unwrap();
+            let secondary = vec!["юмор_скетч".to_owned()];
+            let flags = vec!["demo".to_owned()];
+            store
+                .save_reel_analysis(NewReelAnalysis {
+                    code: "AAA",
+                    topic: Some("животные"),
+                    topics_secondary: &secondary,
+                    format: Some("нарезка"),
+                    tone: Some("умиление"),
+                    summary: Some("demo summary"),
+                    hypothesis: Some("demo hypothesis"),
+                    confidence: Some(0.9),
+                    flags: &flags,
+                    status: "ok",
+                    provider: Some("p"),
+                    model: Some("m"),
+                    prompt_version: Some(1),
+                    frames_used: Some(11),
+                    input_tokens: 100,
+                    output_tokens: 20,
+                    cost_usd: 0.0003,
+                })
+                .unwrap();
+            store
+                .save_reel_vector("AAA", "test-model", &[0.1, 0.2, 0.3])
+                .unwrap();
+            let run_id = store
+                .start_reel_run(NewReelRun {
+                    conversation_id: &chat_id,
+                    scope: "period",
+                    from_ms: Some(0),
+                    to_ms: Some(1000),
+                    limit_n: None,
+                })
+                .unwrap();
+            store
+                .finish_reel_run(
+                    run_id,
+                    ReelRunUpdate {
+                        ok: 1,
+                        cost_usd: 0.0003,
+                        stop_reason: Some("complete"),
+                        ..ReelRunUpdate::default()
+                    },
+                )
+                .unwrap();
+        }
+        let archive = directory.join("backup.zip");
+        create(&source, &archive).unwrap();
+        let target = directory.join("target.sqlite");
+        restore(&archive, &target).unwrap();
+
+        let reopened = Store::open(&target).unwrap();
+        let content = reopened.reel_content("AAA").unwrap().unwrap();
+        assert_eq!(content.transcript.as_deref(), Some("demo transcript"));
+        assert_eq!(content.author.as_deref(), Some("demo_author"));
+        let analysis = reopened.reel_analysis("AAA").unwrap().unwrap();
+        assert_eq!(analysis.topic.as_deref(), Some("животные"));
+        assert_eq!(analysis.summary.as_deref(), Some("demo summary"));
+        assert_eq!(analysis.frames_used, Some(11));
+        assert_eq!(analysis.topics_secondary, vec!["юмор_скетч".to_owned()]);
+        assert_eq!(reopened.reel_runs(Some(&chat_id), 10).unwrap().len(), 1);
+        assert_eq!(
+            reopened.reel_vector("AAA", "test-model").unwrap().unwrap(),
+            vec![0.1, 0.2, 0.3]
+        );
+
+        restore(&archive, &target).unwrap();
+        let reopened = Store::open(&target).unwrap();
+        assert_eq!(reopened.reel_runs(Some(&chat_id), 10).unwrap().len(), 1);
+        assert_eq!(
+            reopened.reel_vector("AAA", "test-model").unwrap().unwrap(),
+            vec![0.1, 0.2, 0.3]
+        );
+        assert_eq!(
+            reopened
+                .reel_analysis("AAA")
+                .unwrap()
+                .unwrap()
+                .topic
+                .as_deref(),
+            Some("животные")
+        );
+        let _ = fs::remove_dir_all(directory);
+    }
+
+    #[test]
+    fn a_backup_never_contains_downloaded_media() {
+        // Reels are downloaded into a temporary folder next to the database.
+        // The archive is built from the SQLite snapshot only, so media cannot
+        // leak into a backup even when the folder is present.
+        let directory = temporary_directory();
+        fs::create_dir_all(directory.join("reel-tmp")).unwrap();
+        let (source, _) = database(&directory);
+        fs::write(directory.join("reel-tmp").join("AAA.mp4"), b"video-bytes").unwrap();
+
+        let archive_path = directory.join("backup.zip");
+        create(&source, &archive_path).unwrap();
+
+        let mut archive = ZipArchive::new(File::open(&archive_path).unwrap()).unwrap();
+        let mut names = Vec::new();
+        for index in 0..archive.len() {
+            names.push(archive.by_index(index).unwrap().name().to_owned());
+        }
+        assert_eq!(names, vec![SNAPSHOT.to_owned(), MANIFEST.to_owned()]);
+        assert!(names.iter().all(|name| !name.ends_with(".mp4")));
         let _ = fs::remove_dir_all(directory);
     }
 }

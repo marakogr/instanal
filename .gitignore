@@ -19,3 +19,6 @@ out/
 *.sqlite
 *.sqlite-shm
 *.sqlite-wal
+
+# Gradle caches from the retired prototype
+.gradle/

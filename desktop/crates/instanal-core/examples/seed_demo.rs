@@ -47,6 +47,7 @@ fn message(
         shared_url: (kind == MessageKind::Reel)
             .then(|| "https://www.instagram.com/reel/demo".to_owned()),
         reactions,
+        reply_to_id: None,
     }
 }
 

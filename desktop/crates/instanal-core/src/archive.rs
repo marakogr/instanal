@@ -72,6 +72,9 @@ pub struct Message {
     pub kind: MessageKind,
     pub shared_url: Option<String>,
     pub reactions: Vec<Reaction>,
+    /// Id of the message this one directly replies to, when Instagram exposes it.
+    #[serde(default)]
+    pub reply_to_id: Option<String>,
 }
 
 impl Message {
@@ -298,6 +301,11 @@ fn parse_message(node: &Value) -> Option<Message> {
             }
         }
     }
+    let reply_to_id = string(&node["replied_to_message"]["id"])
+        .or_else(|| string(&node["reply_to_message"]["id"]))
+        .or_else(|| string(&node["replied_to_message_id"]))
+        .or_else(|| string(&node["reply_to_message_id"]))
+        .map(str::to_owned);
     Some(Message {
         id: id.to_owned(),
         sender_id: sender_id.to_owned(),
@@ -307,6 +315,7 @@ fn parse_message(node: &Value) -> Option<Message> {
         kind,
         shared_url,
         reactions: reactions.into_values().collect(),
+        reply_to_id,
     })
 }
 

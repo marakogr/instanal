@@ -63,7 +63,8 @@ function captureComplete(data: BrowserCapture | null): boolean {
 }
 
 function errorText(reason: unknown): string {
-  switch (String(reason)) {
+  const value = reason instanceof Error ? reason.message : String(reason ?? '');
+  switch (value) {
     case 'collector_unavailable':
       return 'Не найден встроенный сборщик истории. Переустановите приложение.';
     case 'browser_unavailable':
@@ -78,6 +79,12 @@ function errorText(reason: unknown): string {
       return 'Выберите один чат и проверьте даты.';
     case 'backup_write_failed':
       return 'Не удалось сохранить резервную копию. Проверьте папку и права.';
+    case 'database_error':
+      return 'База данных занята другим действием (например, идёт анализ Reels или идёт сохранение). Подождите несколько секунд и повторите — собранное не пропало.';
+    case 'no_preview':
+      return 'Собранные данные уже недоступны в памяти. Повторите загрузку истории.';
+    case 'collector_failed':
+      return 'Сборщик истории завершился с ошибкой. Ранее сохранённые сообщения не затронуты — попробуйте повторить загрузку.';
     default:
       return 'Не удалось выполнить действие. Ранее сохранённые сообщения не затронуты; попробуйте ещё раз.';
   }
@@ -521,12 +528,16 @@ export function ImportDialog({
         return (
           <>
             <h3>
-              {captureComplete(captured)
-                ? 'Сообщения готовы к сохранению'
-                : 'Загрузка завершена не полностью'}
+              {!preview
+                ? 'Загрузка истории не удалась'
+                : captureComplete(captured)
+                  ? 'Сообщения готовы к сохранению'
+                  : 'Загрузка завершена не полностью'}
             </h3>
             <p className="history-note">
-              Собранное не пропало. Выберите, что с ним сделать.
+              {!preview
+                ? 'Сообщения не загружены; ранее сохранённые данные не затронуты. Можно повторить загрузку.'
+                : 'Собранное не пропало. Выберите, что с ним сделать.'}
             </p>
             <LoadReport outcomes={captured?.outcomes ?? []} chats={chats} />
           </>

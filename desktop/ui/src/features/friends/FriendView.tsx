@@ -6,6 +6,7 @@ import { DashboardGrid } from '../dashboard/DashboardGrid';
 import type { WidgetId } from '../dashboard/catalog';
 import { ChatView } from '../messages/ChatView';
 import { AnalyzeTab } from '../ai/AnalyzeTab';
+import { ReelsPanel } from '../reels/ReelsPanel';
 import {
   isDesktop,
   native,
@@ -51,7 +52,7 @@ export function FriendView({
   granularity,
   onGranularityChange,
 }: FriendViewProps) {
-  const [tab, setTab] = useState<'overview' | 'messages' | 'analysis'>(
+  const [tab, setTab] = useState<'overview' | 'messages' | 'analysis' | 'reels'>(
     'overview',
   );
   const [period, setPeriod] = useState<Period>('all');
@@ -123,18 +124,16 @@ export function FriendView({
           selectedValue={tab}
           onTabSelect={(_, item) => {
             const value = String(item.value);
-            setTab(
-              value === 'messages'
-                ? 'messages'
-                : value === 'analysis'
-                  ? 'analysis'
-                  : 'overview',
-            );
+            if (value === 'messages') setTab('messages');
+            else if (value === 'analysis') setTab('analysis');
+            else if (value === 'reels') setTab('reels');
+            else setTab('overview');
           }}
         >
           <Tab value="overview">{t('tabs.overview')}</Tab>
           <Tab value="messages">{t('tabs.messages')}</Tab>
           <Tab value="analysis">{t('tabs.analysis')}</Tab>
+          <Tab value="reels">{t('tabs.reels')}</Tab>
         </TabList>
         {tab === 'overview' && (
           <div className="toolbar-filters">
@@ -172,6 +171,12 @@ export function FriendView({
           demoPage={(page, pageSize) =>
             demoMessagePage(conversation.id, page, pageSize)
           }
+        />
+      ) : tab === 'reels' ? (
+        <ReelsPanel
+          conversationId={conversation.id}
+          friendName={conversation.name}
+          timezone={timezone}
         />
       ) : tab === 'analysis' ? (
         <AnalyzeTab

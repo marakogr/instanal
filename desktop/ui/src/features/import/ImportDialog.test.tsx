@@ -233,6 +233,55 @@ describe('history wizard', () => {
     expect(native.importSelected).not.toHaveBeenCalled();
   });
 
+  it('explains a busy database and keeps the captured history for retry', async () => {
+    const flow = setup();
+    await start();
+    await act(async () =>
+      flow.finish({
+        ...complete,
+        outcomes: [{ ...complete.outcomes[0]!, reason: 'cancelled' }],
+      }),
+    );
+    await screen.findByText('Загрузка завершена не полностью');
+    vi.mocked(native.importSelected).mockRejectedValueOnce(
+      new Error('database_error'),
+    );
+    fireEvent.click(
+      screen.getByRole('button', { name: 'Сохранить загруженное' }),
+    );
+    expect(
+      await screen.findByText(/База данных занята другим действием/),
+    ).toBeTruthy();
+    expect(screen.getByText('Загрузка завершена не полностью')).toBeTruthy();
+    expect(
+      screen.getByRole('button', { name: 'Сохранить загруженное' }),
+    ).toBeTruthy();
+  });
+
+  it('does not claim data was collected when the collector fails', async () => {
+    setup();
+    fireEvent.click(
+      screen.getByRole('button', { name: 'Загрузить из браузера' }),
+    );
+    await screen.findByRole('radio');
+    fireEvent.click(screen.getByText('Друг'));
+    vi.mocked(native.collectHistory).mockReset();
+    vi.mocked(native.collectHistory).mockRejectedValueOnce(
+      new Error('collector_failed'),
+    );
+    fireEvent.click(screen.getByRole('button', { name: 'Загрузить 1 чат' }));
+    expect(await screen.findByText('Загрузка истории не удалась')).toBeTruthy();
+    expect(screen.queryByText('Собранное не пропало. Выберите, что с ним сделать.')).toBeNull();
+    expect(
+      await screen.findByText(
+        'Сборщик истории завершился с ошибкой. Ранее сохранённые сообщения не затронуты — попробуйте повторить загрузку.',
+      ),
+    ).toBeTruthy();
+    expect(
+      screen.getByRole('button', { name: 'Повторить загрузку' }),
+    ).toBeTruthy();
+  });
+
   it('does not auto-save a rate-limited result or claim full success', async () => {
     const flow = setup();
     await start();

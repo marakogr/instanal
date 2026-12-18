@@ -358,4 +358,303 @@ export const native = {
   saveReport: (name: string, html: string) =>
     invoke<string | null>('save_report', { name, html }),
   deleteAnalysis: (id: number) => invoke<void>('delete_analysis', { id }),
+  reelSettings: () => invoke<ReelSettings>('reel_settings'),
+  saveReelSettings: (settings: ReelSettings) =>
+    invoke<void>('save_reel_settings', { settings }),
+  reelEstimate: (input: ReelScopeInput) =>
+    invoke<ReelEstimate>('reel_estimate', {
+      conversationId: input.conversationId,
+      scope: input.scope,
+      fromMs: input.from_ms,
+      toMs: input.to_ms,
+      limit: input.limit ?? null,
+      maxReels: input.maxReels ?? null,
+      maxCostUsd: input.maxCostUsd ?? null,
+    }),
+  reelAnalyze: (
+    input: ReelScopeInput,
+    onProgress?: (progress: ReelProgress) => void,
+  ) => {
+    const channel = new Channel<ReelProgress>();
+    channel.onmessage = (progress) => onProgress?.(progress);
+    return invoke<ReelRunSummary>('reel_analyze', {
+      conversationId: input.conversationId,
+      scope: input.scope,
+      fromMs: input.from_ms,
+      toMs: input.to_ms,
+      limit: input.limit ?? null,
+      maxReels: input.maxReels ?? null,
+      maxCostUsd: input.maxCostUsd ?? null,
+      language: input.language ?? 'ru',
+      channel,
+    });
+  },
+  reelPause: () => invoke<void>('reel_pause'),
+  reelResume: () => invoke<void>('reel_resume'),
+  reelStop: () => invoke<void>('reel_stop'),
+  reelState: () => invoke<ReelProgress | null>('reel_state'),
+  reelRunState: (conversationId: string) =>
+    invoke<ReelRunState>('reel_run_state', { conversationId }),
+  reelTools: () => invoke<ToolStatus>('reel_tools'),
+  reelDownloadModel: (onProgress?: (progress: ModelProgress) => void) => {
+    const channel = new Channel<ModelProgress>();
+    channel.onmessage = (progress) => onProgress?.(progress);
+    return invoke<void>('reel_download_model', { channel });
+  },
+  reelTopics: (conversationId: string, fromMs: number, toMs: number) =>
+    invoke<ReelTopicCount[]>('reel_topics', {
+      conversationId,
+      fromMs,
+      toMs,
+    }),
+  reelEntries: (
+    conversationId: string,
+    fromMs: number,
+    toMs: number,
+    topic?: string | null,
+    limit = 100,
+  ) =>
+    invoke<ReelEntry[]>('reel_entries', {
+      conversationId,
+      fromMs,
+      toMs,
+      topic: topic ?? null,
+      limit,
+    }),
+  reelInsights: (conversationId: string, fromMs: number, toMs: number) =>
+    invoke<ReelInsights>('reel_insights', {
+      conversationId,
+      fromMs,
+      toMs,
+    }),
+  reelDashboard: (
+    conversationId: string,
+    fromMs: number,
+    toMs: number,
+    timezone: string,
+  ) =>
+    invoke<ReelDashboard>('reel_dashboard', {
+      conversationId,
+      fromMs,
+      toMs,
+      timezone,
+    }),
+  reelDownload: (code: string) =>
+    invoke<string | null>('reel_download', { code }),
+  reelSearch: (
+    conversationId: string,
+    fromMs: number,
+    toMs: number,
+    query: string,
+    limit = 100,
+  ) =>
+    invoke<ReelEntry[]>('reel_search', {
+      conversationId,
+      fromMs,
+      toMs,
+      query,
+      limit,
+    }),
+  reelSemanticSearch: (
+    conversationId: string,
+    fromMs: number,
+    toMs: number,
+    query: string,
+    limit = 30,
+  ) =>
+    invoke<ReelEntry[]>('reel_semantic_search', {
+      conversationId,
+      fromMs,
+      toMs,
+      query,
+      limit,
+    }),
+  reelEmbedStatus: (conversationId: string) =>
+    invoke<ReelEmbedStatus>('reel_embed_status', { conversationId }),
+  reelDownloadEmbedModel: (
+    onProgress?: (progress: ReelEmbedDownloadProgress) => void,
+  ) => {
+    const channel = new Channel<ReelEmbedDownloadProgress>();
+    channel.onmessage = (progress) => onProgress?.(progress);
+    return invoke<void>('reel_download_embed_model', { channel });
+  },
+  reelBuildEmbedIndex: (
+    conversationId: string,
+    onProgress?: (progress: ReelEmbedIndexProgress) => void,
+  ) => {
+    const channel = new Channel<ReelEmbedIndexProgress>();
+    channel.onmessage = (progress) => onProgress?.(progress);
+    return invoke<ReelEmbedIndexProgress>('reel_build_embed_index', {
+      conversationId,
+      channel,
+    });
+  },
 };
+
+export interface ReelSettings {
+  enabled: boolean;
+}
+
+export type ReelStopReason =
+  | 'complete'
+  | 'budget'
+  | 'cancelled'
+  | 'rate_limited'
+  | 'unauthorized'
+  | 'tool_missing'
+  | 'no_scope';
+
+export type ReelPhase =
+  | 'preparing'
+  | 'downloading'
+  | 'transcribing'
+  | 'classifying'
+  | 'cleanup'
+  | 'complete';
+
+export interface ReelProgress {
+  phase: ReelPhase;
+  done: number;
+  total: number;
+  ok: number;
+  failed: number;
+  unavailable: number;
+  skipped: number;
+  cost_milli_usd: number;
+  stop_reason: ReelStopReason | null;
+}
+
+export interface ReelRunState {
+  active: boolean;
+  progress: ReelProgress | null;
+}
+
+export interface ReelEmbedStatus {
+  model_present: boolean;
+  indexed: number;
+  total: number;
+  built: boolean;
+}
+
+export interface ReelEmbedDownloadProgress {
+  received: number;
+  total: number;
+}
+
+export interface ReelEmbedIndexProgress {
+  indexed: number;
+  total: number;
+  done: boolean;
+}
+
+export interface ReelRunSummary {
+  total: number;
+  ok: number;
+  failed: number;
+  unavailable: number;
+  skipped: number;
+  cost_usd: number;
+  input_tokens: number;
+  output_tokens: number;
+  stop_reason: ReelStopReason;
+}
+
+export interface ReelEstimate {
+  reels: number;
+  total_reels: number;
+  already_processed: number;
+  pending_reels: number;
+  retry_reels: number;
+  limited: boolean;
+  cost_per_reel_usd: number;
+  expected_cost_usd: number;
+  expected_seconds: number;
+  expected_bytes: number;
+  from_history: boolean;
+}
+
+export interface ReelTopicCount {
+  topic: string;
+  reels: number;
+}
+
+export interface ReelInsights {
+  total: number;
+  processed: number;
+  with_topic: number;
+  insufficient: number;
+  failed: number;
+  unavailable: number;
+  pending: number;
+  cost_usd: number;
+}
+
+export interface ReelShareCount {
+  topic: string;
+  reels_count: number;
+}
+
+export interface ReelTopicMonth {
+  topic: string;
+  month: string;
+  reels_count: number;
+}
+
+export interface ReelTopicWeek {
+  topic: string;
+  week: string;
+  reels_count: number;
+}
+
+export interface ReelTopicResponse {
+  topic: string;
+  sender: 'you' | 'friend';
+  reels_count: number;
+  with_reaction: number;
+  with_reply: number;
+}
+
+export interface ReelDashboard {
+  insights: ReelInsights;
+  topic_share: ReelShareCount[];
+  topic_by_month: ReelTopicMonth[];
+  topic_by_week: ReelTopicWeek[];
+  topic_response: ReelTopicResponse[];
+}
+
+export interface ReelEntry {
+  code: string;
+  topic: string | null;
+  topics_secondary: string[];
+  format: string | null;
+  tone: string | null;
+  summary: string | null;
+  hypothesis: string | null;
+  confidence: number | null;
+  author: string | null;
+  status: string;
+  shared_at_ms: number;
+}
+
+export interface ReelScopeInput {
+  conversationId: string;
+  scope: 'last' | 'period' | 'new' | 'unclassified';
+  from_ms: number;
+  to_ms: number;
+  limit?: number;
+  maxReels?: number;
+  maxCostUsd?: number;
+  language?: string;
+}
+
+export interface ToolStatus {
+  ytdlp: boolean;
+  ffmpeg: boolean;
+  whisper: boolean;
+  model: boolean;
+}
+
+export interface ModelProgress {
+  received: number;
+  total: number;
+}

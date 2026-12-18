@@ -57,6 +57,12 @@ is computed on the machine; the app goes online only for optional AI analysis.
   and no remote assets. A saved analysis can be exported to DOCX or PDF.
 - **Optional AI.** Provider and key live in Settings, the key in the system
   keyring. Only aggregates leave the app — no texts, names or identifiers.
+- **Reel analysis is a separate consent.** Once enabled, the app downloads a
+  video, transcribes speech and samples frames locally, gets a topic and format,
+  then deletes the media. Only the public reel's caption, hashtags and transcript
+  reach the configured AI provider; sender, reactions and chat ids do not. The
+  Reel tab adds topic dynamics, response charts, text/semantic search and a local
+  ONNX embedding model downloaded on demand.
 
 ### Is it for you?
 
@@ -72,6 +78,7 @@ tool: it reads only the export you choose and cannot open someone else's account
 | **Chats** | Conversation list with avatar, name and username; personal and group chats; search. |
 | **Overview** | Every enabled chart and stat: Reels, reactions, balance, peaks, active days, averages. |
 | **Messages** | Bubbles, dates, attachments, links and reactions; system events are not shown as Reels. |
+| **Reels** | Period and cost estimate, local transcription/frames, AI topic classification, topic dynamics, response chart, text and local semantic search. |
 | **Periods** | Shared Month / Year / All time / Custom range filter and day/week/month granularity. |
 | **Comparison** | 2–4 conversations, shared period and time zone, separate comparison widgets. |
 | **Customisation** | Add, hide and version widgets per chat. |

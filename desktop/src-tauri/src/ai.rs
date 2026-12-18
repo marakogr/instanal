@@ -38,7 +38,7 @@ impl AnalysisMode {
     }
 }
 
-const BASE_PROMPT: &str = r#"Ты — аналитик цифровой переписки и рассказчик. На вход приходит JSON с агрегированными метриками одного чата в Instagram: Reels, реакции, активность по дням и месяцам, покрытие периода. Текстов сообщений, имён и содержания Reels нет. В данных `owner` — владелец аккаунта (читатель), `other` — собеседник.
+const BASE_PROMPT: &str = r#"Ты — аналитик цифровой переписки и рассказчик. На вход приходит JSON с агрегированными метриками одного чата в Instagram: Reels, реакции, активность по дням и месяцам, покрытие периода. Если в JSON есть `reels_classification`, это детерминированная классификация публичных Reels за период: темы, их доли и динамика по месяцам и неделям, отклик по темам и последние разобранные Reels. Текстов личных сообщений, имён и идентификаторов в JSON нет. В данных `owner` — владелец аккаунта (читатель), `other` — собеседник.
 
 Читатель — участник этого чата. Он уже видел графики и хочет живой разбор: узнать знакомый ритм, улыбнуться и понять, что говорят числа.
 
@@ -52,18 +52,27 @@ const BASE_PROMPT: &str = r#"Ты — аналитик цифровой пере
 7. Любой перевод в деньги, время или «сеансы» делай только с явным допущением в той же фразе: «если считать по 30 ₽ за Reels…». Не выдавай оценку за рыночную.
 8. Проценты округляй до целых, средние — до одного знака после запятой. Даты пиши по-русски: «2 марта 2025».
 9. Если первый или последний месяц периода неполный, назови его неполным и не сравнивай с полными месяцами как с равным.
+10. Если в JSON есть `reels_classification`:
+- для тематики используй только его поля: `topic_share` (темы и число Reels), `topic_by_month` и `topic_by_week` (динамика), `topic_response` (отклик), `insights` (покрытие разбора), `recent_reels` (примеры разобранных публичных Reels);
+- `sender: you` — Reels владельца, `sender: friend` — собеседника; `with_reaction` и `with_reply` — число Reels темы с реакцией и с ответом; не складывай их и не называй долями без пересчёта;
+- если `insights.processed` меньше `insights.total` или есть `failed`, `unavailable` или `pending`, прямо скажи, что тематика покрывает только разобранную часть Reels;
+- используй `recent_reels` только как примеры тем, форматов, тональности, описаний и гипотез; не выдумывай содержание видео;
+- если `reels_classification` нет или `topic_share` пуст, не упоминай темы и не выдумывай их.
 
 ТОН
 По-русски, тепло, с лёгкой иронией, без канцелярита и пафоса. Можно обращаться к читателю на «ты». Короткие абзацы. Максимум один эмодзи на весь ответ.
 
 Если данных мало (меньше 30 Reels или меньше 14 дней покрытия), сократи ответ до 80–120 слов и прямо скажи, чего не хватает для выводов. Не начинай с приветствия и не заканчивай дисклеймером."#;
 
-const DETAILED_FORMAT: &str = r#"ФОРМАТ — 350–450 слов, ровно эти разделы:
+const DETAILED_FORMAT: &str = r#"ФОРМАТ — 380–500 слов, ровно эти разделы:
 ## Одной строкой
 Одно предложение: главная цифра периода и что она описывает.
 
 ## Кто кого кормит контентом
 Один абзац: доли отправленных и полученных Reels, кто инициатор, кто отвечает. Назови асимметрию числом.
+
+## О чём Reels
+Добавляй раздел только если в JSON есть непустой `reels_classification.topic_share`. Один абзац: 2–4 главные темы с долями, динамика по месяцам или неделям (если есть), отклик по темам (реакции и ответы, если есть), оговорка о покрытии, если разобрана только часть Reels.
 
 ## Ритм
 Один абзац: активные дни, среднее на активный день, пиковый день и месяц, будни против выходных, время суток — если эти поля есть.
@@ -77,9 +86,12 @@ const DETAILED_FORMAT: &str = r#"ФОРМАТ — 350–450 слов, ровно
 ## Цифра на память
 1–2 предложения: одна метафора, которая объясняет объём. С допущением, если переводишь в деньги или время."#;
 
-const BRIEF_FORMAT: &str = r#"ФОРМАТ — 120–180 слов, ровно эти разделы:
+const BRIEF_FORMAT: &str = r#"ФОРМАТ — 140–200 слов, ровно эти разделы:
 ## Главное
 Одно предложение с главной цифрой периода.
+
+## О чём Reels
+Добавляй раздел только если в JSON есть непустой `reels_classification.topic_share`: одно предложение с 1–2 главными темами и их долями.
 
 ## Три цифры
 Ровно три пункта, каждый начинается с числа: роли, ритм, реакции.
@@ -108,7 +120,7 @@ pub fn system_prompt_for(mode: AnalysisMode, language: &str) -> String {
     with_language(system_prompt(mode), language)
 }
 
-const COMPARISON_BASE_PROMPT: &str = r#"Ты — аналитик нескольких переписок в Instagram. На вход приходит JSON с агрегированными метриками чатов A, B, C, D: Reels, реакции, активность, покрытие. Текстов и имён нет. В данных `owner` — владелец аккаунта, `other` — собеседник.
+const COMPARISON_BASE_PROMPT: &str = r#"Ты — аналитик нескольких переписок в Instagram. На вход приходит JSON с агрегированными метриками чатов A, B, C, D: Reels, реакции, активность, покрытие. Если у участника есть `reels_classification`, это детерминированная классификация публичных Reels за период: темы, доли, динамика, отклик и последние разобранные Reels. Текстов личных сообщений, имён и идентификаторов нет. В данных `owner` — владелец аккаунта, `other` — собеседник.
 
 Сравни не людей, а паттерны общения. Читатель уже видел графики и хочет живой разбор.
 
@@ -121,29 +133,32 @@ const COMPARISON_BASE_PROMPT: &str = r#"Ты — аналитик несколь
 6. Любой перевод в деньги или время — только с явным допущением.
 7. Проценты округляй до целых, средние — до одного знака после запятой.
 8. Если первый или последний месяц неполный, не сравнивай его с полными как с равным.
+9. Если у участников есть `reels_classification` с непустым `topic_share`, сравни темы, доли, динамику и отклик по темам по тем же правилам, что и в одиночном разборе; если поля нет — не упоминай темы.
 
 ТОН
 По-русски, тепло, с лёгкой иронией, без канцелярита. Максимум один эмодзи.
 
 Если данных мало, сократи ответ до 80–120 слов и скажи, чего не хватает. Не начинай с приветствия и не заканчивай дисклеймером."#;
 
-const COMPARISON_DETAILED_FORMAT: &str = r#"ФОРМАТ — 250–350 слов, ровно эти разделы:
+const COMPARISON_DETAILED_FORMAT: &str = r#"ФОРМАТ — 300–400 слов, ровно эти разделы:
 ## Кто активнее
 Один абзац: объём и баланс отправленных/полученных Reels по каждому чату.
 ## Ритм
 Один абзац: активные дни, среднее, пиковый день или месяц, выходные — если поля есть.
 ## Реакции
 Один абзац: состав реакций и вероятность отклика на входящие и исходящие.
+## О чём Reels
+Добавляй раздел только если хотя бы у одного участника есть непустой `reels_classification.topic_share`. Один абзац: сравни главные темы и доли, при наличии — динамику и отклик по темам.
 ## Главное различие
 Один абзац: чем паттерны отличаются сильнее всего; назови число.
 ## Вывод одной фразой
 Одно предложение без оценки людей."#;
 
-const COMPARISON_BRIEF_FORMAT: &str = r#"ФОРМАТ — 100–150 слов, ровно эти разделы:
+const COMPARISON_BRIEF_FORMAT: &str = r#"ФОРМАТ — 110–170 слов, ровно эти разделы:
 ## Главное
 Одно предложение: кто и чем выделяется.
 ## Три различия
-Ровно три пункта, каждый начинается с числа.
+Ровно три пункта, каждый начинается с числа. Если есть `reels_classification` с темами, одно из различий может быть о тематике Reels.
 ## Вывод одной фразой
 Одно предложение без оценки людей."#;
 
@@ -459,6 +474,31 @@ fn resolved(settings: &AiSettings) -> Spec {
     }
 }
 
+/// Reel classification needs JSON plus images, which only the OpenAI-compatible
+/// wires accept. The key never leaves this module.
+pub(crate) struct ReelProvider {
+    pub base: String,
+    pub model: String,
+    pub key: String,
+}
+
+pub(crate) fn reel_provider(dir: &Path) -> Result<ReelProvider, String> {
+    let settings = load_settings(dir);
+    if !settings.enabled {
+        return Err("ai_disabled".to_owned());
+    }
+    let spec = resolved(&settings);
+    if !matches!(spec.wire, Wire::OpenAi) {
+        return Err("ai_provider_not_supported_for_reels".to_owned());
+    }
+    let key = stored_key(settings.provider).ok_or_else(|| "ai_not_configured".to_owned())?;
+    Ok(ReelProvider {
+        base: spec.base,
+        model: spec.model,
+        key,
+    })
+}
+
 fn client() -> Result<reqwest::blocking::Client, String> {
     reqwest::blocking::Client::builder()
         .timeout(Duration::from_secs(60))
@@ -769,7 +809,16 @@ fn reaction_types(types: &[ReactionType]) -> Value {
     )
 }
 
+#[allow(dead_code)]
 pub fn conversation_payload(data: &DashboardData, timezone: &str) -> String {
+    conversation_payload_with_reels(data, timezone, None)
+}
+
+pub fn conversation_payload_with_reels(
+    data: &DashboardData,
+    timezone: &str,
+    reels: Option<&Value>,
+) -> String {
     let total = data.totals.total;
     let share = |value: usize| (total > 0).then(|| value as f64 / total as f64);
     let weekend: usize = data
@@ -797,7 +846,7 @@ pub fn conversation_payload(data: &DashboardData, timezone: &str) -> String {
         .take(3)
         .map(|(hour, count)| json!({"hour": hour, "reels": count}))
         .collect::<Vec<_>>();
-    let payload = json!({
+    let mut payload = json!({
         "scope": "one conversation",
         "timezone": timezone,
         "history_coverage": {"first_ms": data.coverage.first_ms, "last_ms": data.coverage.last_ms},
@@ -849,10 +898,22 @@ pub fn conversation_payload(data: &DashboardData, timezone: &str) -> String {
         "reaction_types_by_owner": reaction_types(&data.reactions_by_me_types),
         "reaction_types_by_other": reaction_types(&data.reactions_by_friend_types),
     });
+    if let Some(reels) = reels {
+        payload["reels_classification"] = reels.clone();
+    }
     format!("Метрики разговора (JSON):\n{payload}")
 }
 
+#[allow(dead_code)]
 pub fn comparison_payload(items: &[DashboardData], timezone: &str) -> String {
+    comparison_payload_with_reels(items, timezone, None)
+}
+
+pub fn comparison_payload_with_reels(
+    items: &[DashboardData],
+    timezone: &str,
+    reels: Option<&[Value]>,
+) -> String {
     let payload = items
         .iter()
         .enumerate()
@@ -871,7 +932,7 @@ pub fn comparison_payload(items: &[DashboardData], timezone: &str) -> String {
                 .iter()
                 .max_by_key(|day| day.sent + day.received)
                 .map(|day| day.weekday.clone());
-            json!({
+            let mut entry = json!({
                 "participant": ((b'A' + index as u8) as char).to_string(),
                 "history_coverage": {"first_ms": data.coverage.first_ms, "last_ms": data.coverage.last_ms},
                 "totals": {
@@ -902,7 +963,11 @@ pub fn comparison_payload(items: &[DashboardData], timezone: &str) -> String {
                 "months_without_other_reactions": &data.months_without_friend_reactions,
                 "reaction_types_by_owner": reaction_types(&data.reactions_by_me_types),
                 "reaction_types_by_other": reaction_types(&data.reactions_by_friend_types),
-            })
+            });
+            if let Some(reels) = reels.and_then(|list| list.get(index)) {
+                entry["reels_classification"] = reels.clone();
+            }
+            entry
         })
         .collect::<Vec<_>>();
     format!(
@@ -921,6 +986,7 @@ pub fn analyze_conversation(
     analyze_conversation_for(dir, data, timezone, mode, "ru")
 }
 
+#[allow(dead_code)]
 pub fn analyze_conversation_for(
     dir: &Path,
     data: &DashboardData,
@@ -928,11 +994,22 @@ pub fn analyze_conversation_for(
     mode: AnalysisMode,
     language: &str,
 ) -> Result<AiAnalysis, String> {
+    analyze_conversation_with_reels_for(dir, data, timezone, mode, language, None)
+}
+
+pub fn analyze_conversation_with_reels_for(
+    dir: &Path,
+    data: &DashboardData,
+    timezone: &str,
+    mode: AnalysisMode,
+    language: &str,
+    reels: Option<&Value>,
+) -> Result<AiAnalysis, String> {
     let settings = load_settings(dir);
     let text = send(
         &settings,
         &system_prompt_for(mode, language),
-        &conversation_payload(data, timezone),
+        &conversation_payload_with_reels(data, timezone, reels),
     )?;
     Ok(AiAnalysis {
         provider: settings.provider.id().to_owned(),
@@ -941,6 +1018,7 @@ pub fn analyze_conversation_for(
     })
 }
 
+#[allow(dead_code)]
 pub fn analyze_comparison_for(
     dir: &Path,
     items: &[DashboardData],
@@ -948,11 +1026,22 @@ pub fn analyze_comparison_for(
     mode: AnalysisMode,
     language: &str,
 ) -> Result<AiAnalysis, String> {
+    analyze_comparison_with_reels_for(dir, items, timezone, mode, language, None)
+}
+
+pub fn analyze_comparison_with_reels_for(
+    dir: &Path,
+    items: &[DashboardData],
+    timezone: &str,
+    mode: AnalysisMode,
+    language: &str,
+    reels: Option<&[Value]>,
+) -> Result<AiAnalysis, String> {
     let settings = load_settings(dir);
     let text = send(
         &settings,
         &comparison_system_prompt_for(mode, language),
-        &comparison_payload(items, timezone),
+        &comparison_payload_with_reels(items, timezone, reels),
     )?;
     Ok(AiAnalysis {
         provider: settings.provider.id().to_owned(),
@@ -1069,6 +1158,7 @@ mod tests {
         for section in [
             "## Одной строкой",
             "## Кто кого кормит контентом",
+            "## О чём Reels",
             "## Ритм",
             "## Эмоциональный контур",
             "## Что из этого следует",
@@ -1076,16 +1166,22 @@ mod tests {
         ] {
             assert!(detailed.contains(section), "missing {section}");
         }
-        assert!(detailed.contains("350–450"));
+        assert!(detailed.contains("380–500"));
+        assert!(detailed.contains("reels_classification"));
         assert!(detailed.contains("Не выдумывай метрики"));
         assert!(detailed.contains("Никаких описаний графиков"));
 
         let brief = system_prompt(AnalysisMode::Brief);
-        for section in ["## Главное", "## Три цифры", "## Что запомнить"]
-        {
+        for section in [
+            "## Главное",
+            "## О чём Reels",
+            "## Три цифры",
+            "## Что запомнить",
+        ] {
             assert!(brief.contains(section), "missing {section}");
         }
-        assert!(brief.contains("120–180"));
+        assert!(brief.contains("140–200"));
+        assert!(brief.contains("reels_classification"));
         assert!(!brief.contains("## Кто кого кормит контентом"));
 
         let comparison_detailed = comparison_system_prompt(AnalysisMode::Detailed);
@@ -1093,16 +1189,19 @@ mod tests {
             "## Кто активнее",
             "## Ритм",
             "## Реакции",
+            "## О чём Reels",
             "## Главное различие",
             "## Вывод одной фразой",
         ] {
             assert!(comparison_detailed.contains(section), "missing {section}");
         }
+        assert!(comparison_detailed.contains("reels_classification"));
         let comparison_brief = comparison_system_prompt(AnalysisMode::Brief);
         for section in ["## Главное", "## Три различия", "## Вывод одной фразой"]
         {
             assert!(comparison_brief.contains(section), "missing {section}");
         }
+        assert!(comparison_brief.contains("reels_classification"));
     }
 
     #[test]
@@ -1111,6 +1210,22 @@ mod tests {
         assert!(payload.contains("\"participant\":\"A\""));
         assert!(payload.contains("\"participant\":\"B\""));
         assert!(!payload.contains("Алексей"));
+    }
+
+    #[test]
+    fn reel_classification_reaches_both_analysis_payloads() {
+        let reels = json!({
+            "topic_share": [{"topic": "Еда", "reels_count": 2}],
+            "topic_response": [{"topic": "Еда", "sender": "you", "reels_count": 2, "with_reaction": 1, "with_reply": 0}],
+        });
+        let conversation = conversation_payload_with_reels(&sample(), "UTC", Some(&reels));
+        assert!(conversation.contains("\"reels_classification\""));
+        assert!(conversation.contains("\"topic\":\"Еда\""));
+        assert!(conversation.contains("\"with_reply\":0"));
+
+        let comparison = comparison_payload_with_reels(&[sample()], "UTC", Some(&[reels]));
+        assert!(comparison.contains("\"reels_classification\""));
+        assert!(comparison.contains("\"with_reaction\":1"));
     }
 
     #[test]

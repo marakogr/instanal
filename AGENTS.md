@@ -65,7 +65,9 @@ change to the SQLite schema is an architecture decision; see HITL.
 - **AI is opt-in.** Nothing is sent until a provider is configured and the
   feature is enabled. Only aggregates leave the app; message texts, names and
   identifiers do not. API keys live in the system keyring and never return to
-  the UI.
+  the UI. Reel analysis is a second, separately enabled consent: public captions,
+  hashtags and transcripts leave only when its own switch is on, and downloaded
+  media is temporary and never backed up.
 - **WebView trust boundary.** No arbitrary SQL or filesystem access from the
   WebView, no remote scripts, no `eval` of stored data. Keep the Tauri
   capabilities and CSP narrow.

@@ -33,6 +33,30 @@ impl Period {
     }
 }
 
+/// Inclusive local-date bounds matching the period semantics used by dashboards.
+pub fn period_date_bounds(
+    period: Period,
+    timezone: Tz,
+    latest_local: Option<NaiveDate>,
+) -> (Option<NaiveDate>, Option<NaiveDate>) {
+    let today = Utc::now().with_timezone(&timezone).date_naive();
+    let last_month =
+        latest_local.and_then(|date| NaiveDate::from_ymd_opt(date.year(), date.month(), 1));
+    match period {
+        Period::All => (None, None),
+        Period::Last3 => (
+            last_month.and_then(|month| month.checked_sub_months(Months::new(2))),
+            None,
+        ),
+        Period::Month => (
+            NaiveDate::from_ymd_opt(today.year(), today.month(), 1),
+            Some(today),
+        ),
+        Period::Year => (NaiveDate::from_ymd_opt(today.year(), 1, 1), Some(today)),
+        Period::Custom { from, through } => (Some(from), Some(through)),
+    }
+}
+
 #[derive(Clone, Copy, Debug, Default, Deserialize, Serialize, PartialEq, Eq)]
 #[serde(rename_all = "snake_case")]
 pub enum Granularity {
@@ -179,20 +203,7 @@ pub fn calculate(
         return DashboardData::default();
     };
     let last_local = last.with_timezone(&timezone);
-    let Some(last_month) = NaiveDate::from_ymd_opt(last_local.year(), last_local.month(), 1) else {
-        return DashboardData::default();
-    };
-    let today = Utc::now().with_timezone(&timezone).date_naive();
-    let (cutoff, through) = match period {
-        Period::All => (None, None),
-        Period::Last3 => (last_month.checked_sub_months(Months::new(2)), None),
-        Period::Month => (
-            NaiveDate::from_ymd_opt(today.year(), today.month(), 1),
-            Some(today),
-        ),
-        Period::Year => (NaiveDate::from_ymd_opt(today.year(), 1, 1), Some(today)),
-        Period::Custom { from, through } => (Some(from), Some(through)),
-    };
+    let (cutoff, through) = period_date_bounds(period, timezone, Some(last_local.date_naive()));
     let mut buckets = BTreeMap::new();
     let mut result = DashboardData::default();
     result.coverage.first_ms = messages.iter().map(|message| message.timestamp_ms).min();
@@ -419,6 +430,7 @@ mod period_tests {
             kind: MessageKind::Reel,
             shared_url: None,
             reactions: vec![],
+            reply_to_id: None,
         }
     }
 

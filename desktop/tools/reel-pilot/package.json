@@ -1,0 +1,10 @@
+{
+  "name": "reel-pilot",
+  "private": true,
+  "type": "module",
+  "description": "Pilot: download Instagram reels, transcribe audio, classify, drop media, keep a text database.",
+  "scripts": {
+    "start": "node src/cli.mjs",
+    "test": "node --test"
+  }
+}
