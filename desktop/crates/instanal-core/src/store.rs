@@ -1718,7 +1718,8 @@ impl Store {
     ) -> Result<ReelScopePlan> {
         let codes = self.reel_scope_codes(conversation_id, from_ms, to_ms, scope, limit)?;
         let rows = self.reel_rows(&codes)?;
-        let mut pending = Vec::new();
+        let mut fresh = Vec::new();
+        let mut retries = Vec::new();
         let mut already_processed = 0;
         let mut retry = 0;
         for code in &codes {
@@ -1733,21 +1734,22 @@ impl Store {
                 }
                 Some(row) if row.analysis_status.as_deref() == Some("error") => {
                     retry += 1;
-                    pending.push(code.clone());
+                    retries.push(code.clone());
                 }
                 Some(row) if row.content_status == ReelStatus::Unavailable => {
                     already_processed += 1;
                 }
                 Some(row) if row.content_status == ReelStatus::Error => {
                     retry += 1;
-                    pending.push(code.clone());
+                    retries.push(code.clone());
                 }
-                Some(_) => pending.push(code.clone()),
-                None => pending.push(code.clone()),
+                Some(_) => fresh.push(code.clone()),
+                None => fresh.push(code.clone()),
             }
         }
+        fresh.extend(retries);
         Ok(ReelScopePlan {
-            codes: pending,
+            codes: fresh,
             counts: ReelScopeCounts {
                 total: codes.len(),
                 already_processed,

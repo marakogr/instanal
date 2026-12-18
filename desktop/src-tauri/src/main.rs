@@ -1790,6 +1790,7 @@ async fn reel_download(
             let runner = reel_fetch::SystemRunner;
             let ytdlp =
                 reel_fetch::resolve_ytdlp(&runner).map_err(|error| error.code().to_owned())?;
+            let ytdlp = reel_fetch::with_browser_cookies(ytdlp, &data_dir);
             let media_base = run_dir.join("media");
             let mut attempt = 0;
             let downloaded = loop {

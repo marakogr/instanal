@@ -177,6 +177,37 @@ fn run_command(
     runner.run(&program, &args, timeout)
 }
 
+/// Uses the app's own logged-in browser profile when it has cookies, so
+/// Instagram can return Reels that reject anonymous extraction.
+pub fn with_browser_cookies(mut command: Vec<String>, data_dir: &Path) -> Vec<String> {
+    let profile = plain_path(&data_dir.join("browser-profile"));
+    let has_cookies = profile
+        .join("Default")
+        .join("Network")
+        .join("Cookies")
+        .is_file()
+        || profile.join("Default").join("Cookies").is_file();
+    if !has_cookies {
+        return command;
+    }
+    command.push("--cookies-from-browser".to_owned());
+    command.push(format!("chromium:{}", profile.display()));
+    command
+}
+
+fn plain_path(path: &Path) -> PathBuf {
+    let Some(text) = path.to_str() else {
+        return path.to_path_buf();
+    };
+    if let Some(rest) = text.strip_prefix(r"\\?\UNC\") {
+        return PathBuf::from(format!(r"\\{rest}"));
+    }
+    if let Some(rest) = text.strip_prefix(r"\\?\") {
+        return PathBuf::from(rest);
+    }
+    path.to_path_buf()
+}
+
 /// `yt-dlp` may be a standalone binary or a python module. The first working
 /// candidate wins and is reused for the rest of the run.
 pub fn resolve_ytdlp(runner: &dyn Runner) -> Result<Vec<String>, FetchError> {
@@ -723,6 +754,35 @@ mod tests {
                 .unwrap_err(),
             FetchError::RateLimited
         );
+    }
+
+    #[test]
+    fn browser_cookies_are_added_only_when_profile_cookies_exist() {
+        let dir = std::env::temp_dir().join(format!(
+            "instanal-cookies-{}-{}",
+            std::process::id(),
+            std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .unwrap()
+                .as_nanos()
+        ));
+        std::fs::create_dir_all(dir.join("browser-profile").join("Default").join("Network"))
+            .unwrap();
+        let base = vec!["yt-dlp".to_owned()];
+        assert_eq!(with_browser_cookies(base.clone(), &dir), base);
+        std::fs::write(
+            dir.join("browser-profile")
+                .join("Default")
+                .join("Network")
+                .join("Cookies"),
+            b"not read by this test",
+        )
+        .unwrap();
+        let command = with_browser_cookies(base, &dir);
+        assert_eq!(command[0], "yt-dlp");
+        assert_eq!(command[1], "--cookies-from-browser");
+        assert!(command[2].starts_with("chromium:"));
+        let _ = std::fs::remove_dir_all(&dir);
     }
 
     #[test]

@@ -58,6 +58,7 @@ impl SystemWorker {
     ) -> Result<Self, RunError> {
         let runner = reel_fetch::SystemRunner;
         let ytdlp = reel_fetch::resolve_ytdlp(&runner).map_err(|_| RunError::ToolMissing)?;
+        let ytdlp = reel_fetch::with_browser_cookies(ytdlp, settings_dir);
         let provider = reel_classify::provider(settings_dir).map_err(|error| match error {
             reel_classify::ClassifyError::Disabled
             | reel_classify::ClassifyError::NotConfigured => RunError::Unauthorized,

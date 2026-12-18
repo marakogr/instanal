@@ -533,6 +533,29 @@ fn scope_plan_skips_classified_and_unavailable_reels_without_payment() {
 }
 
 #[test]
+fn scope_plan_prioritizes_fresh_reels_over_error_retries() {
+    let mut store = store_with(vec![conversation(
+        CHAT,
+        vec![
+            reel_message("m1", 1_000, "OLD"),
+            reel_message("m2", 2_000, "NEW"),
+            reel_message("m3", 3_000, "ERR"),
+        ],
+    )]);
+    save_content(&mut store, "ERR", None, ReelStatus::Error);
+    save_content(&mut store, "OLD", Some("текст"), ReelStatus::Ok);
+    save_analysis(&mut store, "OLD", "мем", 0.0003);
+    // NEW has not been processed; ERR is an older failed retry.
+    let plan = store
+        .reel_scope_plan(CHAT, 0, 5_000, "period", None)
+        .unwrap();
+    assert_eq!(plan.codes, vec!["NEW".to_owned(), "ERR".to_owned()]);
+    assert_eq!(plan.counts.retry, 1);
+    assert_eq!(plan.counts.already_processed, 1);
+    assert_eq!(plan.counts.pending(), 2);
+}
+
+#[test]
 fn estimate_uses_history_or_the_measured_defaults() {
     let mut store = store_with(vec![conversation(
         CHAT,
