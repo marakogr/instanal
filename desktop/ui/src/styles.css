@@ -870,7 +870,7 @@ body.modal-open .app-shell {
   padding: 8px;
 }
 
-.app-shell--collapsed {
+.app-shell.app-shell--collapsed {
   grid-template-columns: 76px minmax(0, 1fr);
 }
 .app-shell--collapsed .sidebar {
@@ -1034,7 +1034,7 @@ body.modal-open .app-shell {
   .comparison-radar-chart {
     height: 310px;
   }
-  .app-shell--collapsed {
+  .app-shell.app-shell--collapsed {
     grid-template-columns: minmax(0, 1fr);
   }
   .app-shell--collapsed .sidebar {
