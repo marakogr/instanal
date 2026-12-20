@@ -1438,6 +1438,36 @@ export const messages = {
     ru: 'Сначала подключите и включите AI-провайдера в настройках.',
     en: 'Connect and enable an AI provider in settings first.',
   },
+  'compare.similarity.title': {
+    ru: 'Похожесть друзей по темам Reels',
+    en: 'Friend similarity by Reel topics',
+  },
+  'compare.similarity.subtitle': {
+    ru: 'Доли разобранных Reels с темой за период · шкала 0–{max}%',
+    en: 'Shares of analysed Reels with a topic in the period · scale 0–{max}%',
+  },
+  'compare.similarity.rest': { ru: 'Другие', en: 'Other' },
+  'compare.similarity.empty': {
+    ru: 'Пока мало разобранных Reels с темами, чтобы построить профиль похожести.',
+    en: 'Not enough analysed Reels with topics yet to build a similarity profile.',
+  },
+  'compare.similarity.topic': { ru: 'Тема', en: 'Topic' },
+  'compare.similarity.pairs': {
+    ru: 'Похожесть профилей',
+    en: 'Profile similarity',
+  },
+  'compare.similarity.noPairs': {
+    ru: 'Нужны минимум два профиля с темами Reels.',
+    en: 'At least two topic profiles are needed.',
+  },
+  'compare.similarity.method': {
+    ru: 'Похожесть — косинус долей тем: 100% значит одинаковый профиль.',
+    en: 'Similarity is the cosine of topic shares: 100% means the same profile.',
+  },
+  'compare.similarity.missing': {
+    ru: 'Без разобранных тем Reels: {names}',
+    en: 'No analysed Reel topics yet: {names}',
+  },
   'reels.errorActive': {
     ru: 'Уже идёт прогон. Дождитесь завершения или остановите его.',
     en: 'A run is already in progress. Wait or stop it.',

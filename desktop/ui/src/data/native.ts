@@ -75,6 +75,13 @@ export interface ComparisonEntry {
   dashboard: DashboardData;
 }
 
+export interface ComparisonReelProfile {
+  conversation_id: string;
+  topics: ReelShareCount[];
+  with_topic: number;
+  total: number;
+}
+
 export interface ImportResult {
   added: number;
   updated: number;

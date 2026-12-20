@@ -5,6 +5,7 @@ import { readComparisonFriends, readComparisonWidgets } from './layout';
 describe('comparison layout', () => {
   it('uses every widget by default', () => {
     expect(readComparisonWidgets(null)).toEqual(defaultComparisonWidgets);
+    expect(defaultComparisonWidgets).toContain('compare.similarity');
   });
   it('keeps catalog order and drops unknown widgets', () => {
     expect(

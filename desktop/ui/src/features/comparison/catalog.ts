@@ -1,5 +1,10 @@
 export const comparisonCatalog = [
   { id: 'compare.reels', title: 'Reels по друзьям', kind: 'chart' },
+  {
+    id: 'compare.similarity',
+    title: 'Похожесть друзей по темам Reels',
+    kind: 'chart',
+  },
   { id: 'compare.reactions', title: 'Отклик на ваши Reels', kind: 'chart' },
   { id: 'compare.incoming', title: 'Отклик на входящие', kind: 'chart' },
   { id: 'compare.avg', title: 'Среднее в активный день', kind: 'chart' },

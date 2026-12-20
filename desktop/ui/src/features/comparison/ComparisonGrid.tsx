@@ -1,6 +1,10 @@
 import { lazy, Suspense } from 'react';
 import { Spinner } from '@fluentui/react-components';
-import type { ComparisonEntry, Granularity } from '../../data/native';
+import type {
+  ComparisonEntry,
+  ComparisonReelProfile,
+  Granularity,
+} from '../../data/native';
 import { PagedDataTable } from '../../components/PagedDataTable';
 import { sortComparisonWidgets, type ComparisonWidgetId } from './catalog';
 import { bucketLabel } from '../dashboard/buckets';
@@ -11,8 +15,15 @@ const ActivityChart = lazy(() =>
   })),
 );
 
+const ComparisonTopicRadar = lazy(() =>
+  import('./ComparisonTopicRadar').then((module) => ({
+    default: module.ComparisonTopicRadar,
+  })),
+);
+
 interface ComparisonGridProps {
   entries: readonly ComparisonEntry[];
+  profiles: readonly ComparisonReelProfile[];
   widgets: readonly ComparisonWidgetId[];
   loading: boolean;
   granularity: Granularity;
@@ -146,6 +157,7 @@ function comparisonChart(
 
 export function ComparisonGrid({
   entries,
+  profiles,
   widgets,
   loading,
   granularity,
@@ -175,6 +187,14 @@ export function ComparisonGrid({
   return (
     <div className="dashboard-grid comparison-grid">
       {sortComparisonWidgets(widgets).map((id) => {
+        if (id === 'compare.similarity') {
+          return (
+            <Suspense key={id} fallback={<Spinner size="tiny" />}>
+              <ComparisonTopicRadar entries={entries} profiles={profiles} />
+            </Suspense>
+          );
+        }
+
         if (id === 'compare.table') {
           return (
             <section className="chart-block wide" key={id}>

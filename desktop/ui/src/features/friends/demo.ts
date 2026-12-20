@@ -1,4 +1,5 @@
 import type {
+  ComparisonReelProfile,
   ConversationSummary,
   DashboardData,
   Granularity,
@@ -246,6 +247,68 @@ const demoDays: Record<string, Bucket[]> = {
   'demo-maria': daily(maria),
   'demo-trip': daily(group),
 };
+
+const demoProfiles: Record<string, readonly (readonly [string, number])[]> = {
+  'demo-alex': [
+    ['юмор_скетч', 18],
+    ['животные', 12],
+    ['еда', 8],
+    ['спорт', 6],
+    ['музыка', 4],
+    ['игры', 3],
+    ['путешествия', 5],
+    ['мем', 2],
+    ['авто', 2],
+    ['IT_технологии', 1],
+  ],
+  'demo-maria': [
+    ['еда', 15],
+    ['путешествия', 11],
+    ['животные', 9],
+    ['юмор_скетч', 7],
+    ['кино_сериалы', 6],
+    ['красота_стиль', 4],
+    ['отношения_знакомства', 3],
+    ['музыка', 2],
+  ],
+  'demo-trip': [
+    ['путешествия', 17],
+    ['еда', 12],
+    ['спорт', 8],
+    ['юмор_скетч', 5],
+    ['музыка', 3],
+    ['животные', 2],
+    ['кино_сериалы', 1],
+  ],
+};
+
+export function demoReelProfiles(
+  ids: readonly string[],
+  period: Period,
+): ComparisonReelProfile[] {
+  const factor =
+    period === 'month'
+      ? 0.18
+      : period === 'last3'
+        ? 0.45
+        : typeof period === 'object'
+          ? 0.3
+          : 1;
+  return ids.map((id) => {
+    const source = demoProfiles[id] ?? demoProfiles['demo-alex']!;
+    const topics = source.map(([topic, count]) => ({
+      topic,
+      reels_count: Math.max(1, Math.round(count * factor)),
+    }));
+    const withTopic = topics.reduce((sum, item) => sum + item.reels_count, 0);
+    return {
+      conversation_id: id,
+      topics,
+      with_topic: withTopic,
+      total: withTopic + Math.max(1, Math.round(12 * factor)),
+    };
+  });
+}
 
 export function demoDashboard(
   id: string,

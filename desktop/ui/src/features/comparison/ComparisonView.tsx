@@ -14,11 +14,13 @@ import { systemTimeZone } from '../../app/timezones';
 import {
   native,
   type ComparisonEntry,
+  type ComparisonReelProfile,
   type ConversationSummary,
   type Granularity,
   type Period,
 } from '../../data/native';
-import { demoDashboard } from '../friends/demo';
+import { demoDashboard, demoReelProfiles } from '../friends/demo';
+import { loadComparisonReelProfiles } from './profiles';
 import { AnalyzeTab } from '../ai/AnalyzeTab';
 import { useI18n } from '../../i18n';
 
@@ -68,6 +70,7 @@ export function ComparisonView({
     useState<readonly ComparisonWidgetId[]>(initialWidgets);
   const [period, setPeriod] = useState<Period>('all');
   const [entries, setEntries] = useState<ComparisonEntry[]>([]);
+  const [profiles, setProfiles] = useState<ComparisonReelProfile[]>([]);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [mode, setMode] = useState<'overview' | 'analysis'>('overview');
@@ -101,6 +104,7 @@ export function ComparisonView({
     let cancelled = false;
     if (selected.length < 2) {
       setEntries([]);
+      setProfiles([]);
       setLoading(false);
       return;
     }
@@ -132,9 +136,20 @@ export function ComparisonView({
               })
               .filter((entry): entry is ComparisonEntry => entry !== null)
           : await native.compare(selected, period, timezone, granularity);
-        if (!cancelled) setEntries(next);
+        const nextProfiles = isDemo
+          ? demoReelProfiles(selected, period)
+          : await loadComparisonReelProfiles(next, period, timezone).catch(
+              () => [] as ComparisonReelProfile[],
+            );
+        if (!cancelled) {
+          setEntries(next);
+          setProfiles(nextProfiles);
+        }
       } catch {
-        if (!cancelled) setError('Не удалось посчитать сравнение.');
+        if (!cancelled) {
+          setError('Не удалось посчитать сравнение.');
+          setProfiles([]);
+        }
       } finally {
         if (!cancelled) setLoading(false);
       }
@@ -229,6 +244,7 @@ export function ComparisonView({
       ) : (
         <ComparisonGrid
           entries={entries}
+          profiles={profiles}
           widgets={widgets}
           loading={loading}
           granularity={granularity}
