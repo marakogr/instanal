@@ -123,6 +123,21 @@ export const messages = {
     zh: '未找到',
     ja: '見つかりません',
   },
+  'nav.sidebar': {
+    ru: 'Боковая панель',
+    en: 'Sidebar',
+    uk: 'Бічна панель',
+  },
+  'nav.collapseSidebar': {
+    ru: 'Свернуть меню',
+    en: 'Collapse sidebar',
+    uk: 'Згорнути меню',
+  },
+  'nav.expandSidebar': {
+    ru: 'Развернуть меню',
+    en: 'Expand sidebar',
+    uk: 'Розгорнути меню',
+  },
   'tabs.overview': {
     ru: 'Обзор',
     en: 'Overview',
