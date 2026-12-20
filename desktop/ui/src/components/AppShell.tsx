@@ -1,8 +1,8 @@
 import { useState, type ReactNode } from 'react';
 import {
+  ChevronLeft20Regular,
+  ChevronRight20Regular,
   MoreHorizontal20Regular,
-  PanelLeftContract20Regular,
-  PanelLeftExpand20Regular,
   People20Regular,
   Settings20Regular,
 } from '@fluentui/react-icons';
@@ -89,9 +89,9 @@ export function AppShell({
             onClick={toggleSidebar}
           >
             {collapsed ? (
-              <PanelLeftExpand20Regular aria-hidden="true" />
+              <ChevronRight20Regular aria-hidden="true" />
             ) : (
-              <PanelLeftContract20Regular aria-hidden="true" />
+              <ChevronLeft20Regular aria-hidden="true" />
             )}
           </button>
         </div>
