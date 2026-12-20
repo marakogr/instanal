@@ -25,6 +25,7 @@ import { chromium } from '@playwright/test';
 const UI = path.resolve(import.meta.dirname, '..');
 const ROOT = path.resolve(UI, '..', '..');
 const CDP = process.env.DEMO_CDP ?? 'http://127.0.0.1:9223';
+const CDP_PORT = new URL(CDP).port || '9223';
 const VPN = 'http://127.0.0.1:1420';
 const WIDTH = 1440;
 const HEIGHT = 1000;
@@ -116,7 +117,7 @@ if (!(await reachable(`${CDP}/json/version`))) {
         'com.marakogr.instanal-demo',
         'EBWebView',
       ),
-      WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS: '--remote-debugging-port=9223',
+      WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS: `--remote-debugging-port=${CDP_PORT}`,
     },
     stdio: 'ignore',
   });
@@ -283,6 +284,28 @@ async function waitForCharts(root = '.dashboard-grid') {
   await page.waitForTimeout(500);
 }
 
+async function importSyntheticChat(rowIndex, options = {}) {
+  await clickAnimated(page.getByRole('button', { name: 'Add data', exact: true }).first());
+  await page.locator('.history-wizard').waitFor();
+  await clickAnimated(page.getByRole('button', { name: 'Load from browser', exact: true }));
+  await page.locator('.history-picker .history-chat-row').first().waitFor();
+  if (options.holdPicker) await hold(options.holdPicker);
+  await clickAnimated(page.locator('.history-picker .history-chat-row').nth(rowIndex));
+  await page
+    .getByRole('button', { name: 'Import 1 chat', exact: true })
+    .waitFor({ state: 'visible', timeout: 5000 });
+  await page.waitForTimeout(250);
+  if (options.holdBeforeImport) await hold(options.holdBeforeImport);
+  await clickAnimated(page.getByRole('button', { name: 'Import 1 chat', exact: true }));
+  await page.locator('.demo-import-progress').waitFor();
+  if (options.holdProgress) await hold(options.holdProgress);
+  await page.locator('.history-done').waitFor();
+  if (options.holdDone) await hold(options.holdDone);
+  await clickAnimated(page.getByRole('button', { name: 'View statistics', exact: true }));
+  await page.locator('.conversation .dashboard-grid').waitFor();
+  await waitForCharts();
+}
+
 try {
   await installOverlay();
   await cursorAt(700, 920, false);
@@ -296,7 +319,6 @@ try {
       .locator('.empty-state')
       .getByRole('button', { name: 'Add data', exact: true }),
   );
-  await page.getByRole('menuitem', { name: 'From Instagram' }).click();
   await page.locator('.history-wizard').waitFor();
   await hold(900);
   await clickAnimated(
@@ -320,7 +342,7 @@ try {
   );
   await page.locator('.demo-import-progress').waitFor();
   await caption('The chat is stored on this computer');
-  await hold(1900);
+  await hold(1700);
   await page.locator('.history-done').waitFor();
   await hold(1400);
   await clickAnimated(
@@ -338,6 +360,49 @@ try {
   await page.selectOption('.granularity-select', 'week');
   await waitForCharts();
   await hold(1700);
+
+  await caption('Collapse the sidebar for more room');
+  await clickAnimated(page.locator('.sidebar-toggle'));
+  await hold(1200);
+
+  await caption('Import two more synthetic chats');
+  await hold(500);
+  await importSyntheticChat(0, { holdDone: 500 });
+  await importSyntheticChat(1, { holdDone: 500 });
+
+  await caption('Friend similarity by Reel topics');
+  await clickAnimated(page.locator('.compare-nav'));
+  await page.locator('.comparison').waitFor();
+  const compareBoxes = page.locator('.compare-picker input[type="checkbox"]');
+  const compareCount = await compareBoxes.count();
+  for (let i = 0; i < Math.min(3, compareCount); i += 1) {
+    const box = compareBoxes.nth(i);
+    if (!(await box.isChecked().catch(() => false))) {
+      await animateTo(box);
+      await box.click({ force: true });
+    }
+  }
+  const similarity = page.locator('.comparison-similarity');
+  await similarity.waitFor({ timeout: 15000 });
+  await similarity.scrollIntoViewIfNeeded();
+  await page
+    .waitForFunction(
+      () => !!document.querySelector('.comparison-similarity canvas'),
+      null,
+      { timeout: 15000 },
+    )
+    .catch(() => {});
+  await hold(2400);
+
+  await clickAnimated(page.locator('.friend-row__main').first());
+  await page.locator('.conversation .dashboard-grid').waitFor();
+  await waitForCharts();
+  await page.evaluate(() => {
+    const main = document.querySelector('.main-content');
+    if (main) main.scrollTop = 0;
+  });
+  await clickAnimated(page.locator('.sidebar-toggle'));
+  await hold(800);
 
   await caption('Optional AI analysis');
   await clickAnimated(page.getByRole('tab', { name: 'Analysis', exact: true }));
@@ -375,7 +440,10 @@ try {
   await caption('A real provider response, written for this chat');
   await hold(2200);
 
-  await page.evaluate(() => window.scrollBy({ top: 520, behavior: 'smooth' }));
+  await page.evaluate(() => {
+    const main = document.querySelector('.main-content');
+    if (main) main.scrollBy({ top: 520, behavior: 'smooth' });
+  });
   await hold(1800);
   await caption('Everything else stays local');
   await hold(1400);

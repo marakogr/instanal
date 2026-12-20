@@ -228,6 +228,13 @@ try {
   await caption('Карточка чата: Reels, реакции и активность');
   await hold(1500);
 
+  await caption('Сайдбар сворачивается в компактную панель');
+  await clickAnimated(page.locator('.sidebar-toggle'));
+  await hold(1100);
+  await caption('И разворачивается обратно');
+  await clickAnimated(page.locator('.sidebar-toggle'));
+  await hold(700);
+
   // One period for every chart.
   await caption('Один период и гранулярность для всех графиков');
   await animateTo(page.locator('.period-filter select'));
@@ -250,41 +257,54 @@ try {
   await caption('Сравнение до четырёх чатов на одном периоде');
   await clickAnimated(page.locator('.compare-nav'));
   await page.locator('.comparison').waitFor();
-  const checkboxes = page.locator('input[type="checkbox"]');
+  const checkboxes = page.locator('.compare-picker input[type="checkbox"]');
   if ((await checkboxes.count()) >= 3) {
+    await animateTo(checkboxes.nth(2));
     await checkboxes.nth(2).check();
   }
   await waitForCharts('.comparison');
-  await hold(2000);
+  await hold(1000);
+  await caption('Похожесть друзей по темам Reels');
+  const similarity = page.locator('.comparison-similarity');
+  await similarity.waitFor({ timeout: 15000 });
+  await similarity.scrollIntoViewIfNeeded();
+  await page
+    .waitForFunction(
+      () => {
+        const section = document.querySelector('.comparison-similarity');
+        return !!section?.querySelector('canvas');
+      },
+      null,
+      { timeout: 15000 },
+    )
+    .catch(() => {});
+  await hold(2400);
 
   // Demo import: synthetic chats only.
   await caption('Демо-импорт: только синтетические чаты');
   await clickAnimated(
     page.getByRole('button', { name: 'Добавить данные', exact: true }),
   );
-  await page.getByRole('menuitem', { name: 'Из Instagram' }).click();
   await page.locator('.history-wizard').waitFor();
-  await hold(700);
+  await hold(600);
   await clickAnimated(
     page.getByRole('button', { name: 'Загрузить из браузера' }),
   );
   await page.locator('.history-picker .history-chat-row').first().waitFor();
   await hold(500);
   await clickAnimated(
-    page
-      .locator('.history-picker .history-chat-row')
-      .filter({ hasText: 'Поездка в Казань' }),
+    page.locator('.history-picker .history-chat-row').nth(2),
   );
   await page
     .getByRole('button', { name: /Загрузить 1 чат/ })
     .waitFor({ state: 'visible', timeout: 5000 });
   await page.waitForTimeout(400);
-  await hold(1000);
+  await hold(900);
   await clickAnimated(page.getByRole('button', { name: /Загрузить 1 чат/ }));
   await page.locator('.demo-import-progress').waitFor();
-  await hold(1900);
+  await hold(1700);
   await page.locator('.history-done').waitFor();
-  await hold(1500);
+  await hold(1200);
 
   await caption('Готовая карточка группы: всё считается локально');
   await clickAnimated(
@@ -292,7 +312,11 @@ try {
   );
   await page.locator('.conversation .dashboard-grid').waitFor();
   await waitForCharts();
-  await hold(1800);
+  await page.evaluate(() => {
+    const main = document.querySelector('.main-content');
+    if (main) main.scrollTop = 0;
+  });
+  await hold(1700);
   await caption(null);
   await hold(400);
 } finally {

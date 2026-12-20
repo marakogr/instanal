@@ -168,10 +168,11 @@ group chat spanning a year. Import in preview mode is an emulation: invented
 chats are shown and no real file picker or browser profile is opened.
 
 The README GIF is recorded from the desktop build against a separate synthetic
-library. The clip starts on an empty library and a demo import of an invented
-chat, then opens the card and finishes with a real AI provider request. Only
-aggregate metrics are sent, never message texts, names or identifiers. The real
-database, HAR files and browser profile are not opened during recording.
+library. The clip opens on an empty library, imports invented chats, shows the
+collapsible sidebar and friend similarity by Reel topics, and finishes with a
+real AI provider request. Only aggregate metrics are sent, never message texts,
+names or identifiers. The real database, HAR files and browser profile are not
+opened during recording.
 
 ```powershell
 npm --prefix desktop/ui run demo:gif:desktop   # English GIF from the desktop app
