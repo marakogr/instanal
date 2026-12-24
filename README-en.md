@@ -93,6 +93,11 @@ tool: it reads only the export you choose and cannot open someone else's account
 `SHA256SUMS-windows-x64.txt`. Builds are not code-signed yet, so SmartScreen may
 show “Windows protected your PC”: **More info → Run anyway**.
 
+The Windows installer now bundles `yt-dlp`, `ffmpeg`/`ffprobe` and `whisper-cli`
+with its DLLs, so Reels analysis works without manually installing external
+tools. The Whisper model `ggml-small.bin` is still downloaded on demand from the
+UI. On macOS these tools are still looked up in `PATH` / `WHISPER_BIN`.
+
 **macOS 11+, Apple Silicon.** Download `Instanal_<version>_aarch64.dmg` and
 verify it against `SHA256SUMS-macos-arm64.txt`. The build is ad-hoc signed but
 not notarized, so Gatekeeper shows “developer cannot be verified”: open

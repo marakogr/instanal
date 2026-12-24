@@ -62,6 +62,12 @@ npm run tauri -- build --bundles nsis
 установщик не нужен: используйте `npm --prefix ui run dev` и
 `cargo run --manifest-path src-tauri/Cargo.toml`.
 
+`beforeBuildCommand` также запускает `scripts/stage-tools.mjs`: для Windows он
+скачивает в `src-tauri/target/tool-cache` BtbN FFmpeg shared build, `yt-dlp`
+закреплённой версии и `whisper.cpp` Windows x64, складывает нужные exe/DLL и
+лицензии в `src-tauri/resources/tools` и включает их в установщик. Для macOS
+этот шаг пока пропускается: там инструменты ищутся в `PATH` / `WHISPER_BIN`.
+
 ## Подпись (позже)
 
 Для Windows — Authenticode-сертификат (`WINDOWS_CERTIFICATE` и пароль).

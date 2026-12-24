@@ -99,12 +99,18 @@ fn tool_available(runner: &dyn Runner, program: &str, probe: &str) -> bool {
 /// What the UI needs to explain a missing tool instead of failing mid-run.
 pub fn tools_status(dir: &Path) -> ToolStatus {
     let runner = SystemRunner;
-    let whisper = std::env::var("WHISPER_BIN")
-        .map(|path| Path::new(&path).exists())
-        .unwrap_or_else(|_| tool_available(&runner, "whisper-cli", "--help"));
+    let whisper_binary = reel_fetch::resolve_whisper();
+    let whisper_path = Path::new(&whisper_binary);
+    let whisper = if whisper_path.is_absolute() {
+        whisper_path.is_file()
+            && tool_available(&runner, &whisper_binary, "--help")
+    } else {
+        tool_available(&runner, &whisper_binary, "--help")
+    };
+    let ffmpeg_binary = reel_fetch::resolve_ffmpeg();
     ToolStatus {
         ytdlp: reel_fetch::resolve_ytdlp(&runner).is_ok(),
-        ffmpeg: tool_available(&runner, "ffmpeg", "-version"),
+        ffmpeg: tool_available(&runner, &ffmpeg_binary, "-version"),
         whisper,
         model: model_present(dir),
     }

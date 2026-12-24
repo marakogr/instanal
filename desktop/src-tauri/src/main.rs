@@ -396,6 +396,46 @@ fn plain_path(path: &Path) -> PathBuf {
     path.to_path_buf()
 }
 
+fn find_bundled_tools(app: &tauri::AppHandle) -> Option<PathBuf> {
+    if let Some(value) = std::env::var_os("INSTANAL_TOOLS_DIR") {
+        let candidate = plain_path(&PathBuf::from(value));
+        if candidate.is_dir() {
+            return Some(candidate);
+        }
+    }
+    if let Ok(resource) = app.path().resource_dir() {
+        for base in [resource.clone(), resource.join("resources")] {
+            let candidate = plain_path(&base.join("tools"));
+            if candidate.is_dir() {
+                return Some(candidate);
+            }
+        }
+    }
+    let mut directory = std::env::current_exe()
+        .ok()
+        .and_then(|path| path.parent().map(Path::to_path_buf));
+    for _ in 0..6 {
+        let Some(current) = directory else { break };
+        for candidate in [
+            current.join("tools"),
+            current.join("resources").join("tools"),
+        ] {
+            let candidate = plain_path(&candidate);
+            if candidate.is_dir() {
+                return Some(candidate);
+            }
+        }
+        directory = current.parent().map(Path::to_path_buf);
+    }
+    if let Ok(current) = std::env::current_dir() {
+        let candidate = plain_path(&current.join("resources").join("tools"));
+        if candidate.is_dir() {
+            return Some(candidate);
+        }
+    }
+    None
+}
+
 fn find_collector(app: &tauri::AppHandle) -> Result<PathBuf, String> {
     if let Some(value) = std::env::var_os("INSTANAL_COLLECTOR") {
         let candidate = plain_path(&PathBuf::from(value));
@@ -2037,6 +2077,9 @@ fn main() {
         .plugin(tauri_plugin_opener::init())
         .plugin(tauri_plugin_updater::Builder::new().build())
         .setup(|app| {
+            if let Some(tools) = find_bundled_tools(app.handle()) {
+                reel_fetch::configure_bundled_tools(&tools);
+            }
             let directory = match demo_data_dir() {
                 Some(path) => path,
                 None => app.path().app_data_dir()?,

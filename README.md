@@ -97,6 +97,12 @@ Instanal полезен, если вы хотите разобраться в с
 `SHA256SUMS-windows-x64.txt`. Сборка пока не подписана, поэтому SmartScreen
 может показать «Windows protected your PC»: **More info → Run anyway**.
 
+Установщик для Windows уже содержит `yt-dlp`, `ffmpeg`/`ffprobe` и
+`whisper-cli` с нужными DLL, поэтому разбор Reels работает без ручной
+установки внешних утилит. Модель Whisper `ggml-small.bin` по-прежнему
+скачивается отдельно из интерфейса. На macOS эти инструменты пока ищутся в
+`PATH` / `WHISPER_BIN`.
+
 **macOS 11+, Apple Silicon.** Скачайте `Instanal_<version>_aarch64.dmg` и
 сверьте его с `SHA256SUMS-macos-arm64.txt`. Сборка подписана ad-hoc, но не
 нотаризована; Gatekeeper покажет «developer cannot be verified» — откройте

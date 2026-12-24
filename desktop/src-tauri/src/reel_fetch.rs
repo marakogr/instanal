@@ -14,6 +14,7 @@ use std::{
     io::Read,
     path::{Path, PathBuf},
     process::{Command, Stdio},
+    sync::OnceLock,
     time::{Duration, Instant},
 };
 
@@ -26,6 +27,65 @@ pub const FRAME_MAX: usize = 20;
 pub const FRAME_MIN: usize = 6;
 /// Provider image pricing has the same bucket up to 384 px.
 pub const FRAME_WIDTH: u32 = 384;
+
+#[derive(Debug, Default)]
+struct BundledTools {
+    ffmpeg: Option<String>,
+    ffprobe: Option<String>,
+    ytdlp: Option<String>,
+    whisper: Option<String>,
+}
+
+static BUNDLED_TOOLS: OnceLock<BundledTools> = OnceLock::new();
+
+fn bundled_tool_path(root: &Path, relative: &str) -> Option<String> {
+    let path = plain_path(&root.join(relative));
+    path.is_file()
+        .then(|| path.to_string_lossy().into_owned())
+}
+
+/// Registers tools shipped inside the app's resource directory. Called once
+/// during desktop startup before any Reel command can run.
+pub fn configure_bundled_tools(root: &Path) {
+    let exe = if cfg!(windows) { ".exe" } else { "" };
+    let tools = BundledTools {
+        ffmpeg: bundled_tool_path(root, &format!("ffmpeg/ffmpeg{exe}")),
+        ffprobe: bundled_tool_path(root, &format!("ffmpeg/ffprobe{exe}")),
+        ytdlp: bundled_tool_path(root, &format!("yt-dlp/yt-dlp{exe}")),
+        whisper: bundled_tool_path(root, &format!("whisper/whisper-cli{exe}")),
+    };
+    let _ = BUNDLED_TOOLS.set(tools);
+}
+
+pub fn resolve_ffmpeg() -> String {
+    BUNDLED_TOOLS
+        .get()
+        .and_then(|tools| tools.ffmpeg.clone())
+        .unwrap_or_else(|| "ffmpeg".to_owned())
+}
+
+pub fn resolve_ffprobe() -> String {
+    BUNDLED_TOOLS
+        .get()
+        .and_then(|tools| tools.ffprobe.clone())
+        .unwrap_or_else(|| "ffprobe".to_owned())
+}
+
+pub fn resolve_whisper() -> String {
+    if let Ok(value) = std::env::var("WHISPER_BIN") {
+        let trimmed = value.trim();
+        if !trimmed.is_empty() && Path::new(trimmed).is_file() {
+            return trimmed.to_owned();
+        }
+    }
+    if let Some(path) = BUNDLED_TOOLS.get().and_then(|tools| tools.whisper.clone()) {
+        return path;
+    }
+    std::env::var("WHISPER_BIN")
+        .ok()
+        .filter(|value| !value.trim().is_empty())
+        .unwrap_or_else(|| "whisper-cli".to_owned())
+}
 
 /// Frames per second of video is meaningless here: four seconds per frame is
 /// enough to follow the scene and keeps the cost predictable.
@@ -211,11 +271,15 @@ fn plain_path(path: &Path) -> PathBuf {
 /// `yt-dlp` may be a standalone binary or a python module. The first working
 /// candidate wins and is reused for the rest of the run.
 pub fn resolve_ytdlp(runner: &dyn Runner) -> Result<Vec<String>, FetchError> {
-    let candidates: Vec<Vec<String>> = vec![
+    let mut candidates: Vec<Vec<String>> = Vec::new();
+    if let Some(binary) = BUNDLED_TOOLS.get().and_then(|tools| tools.ytdlp.clone()) {
+        candidates.push(vec![binary]);
+    }
+    candidates.extend([
         vec!["yt-dlp".into()],
         vec!["python".into(), "-m".into(), "yt_dlp".into()],
         vec!["py".into(), "-m".into(), "yt_dlp".into()],
-    ];
+    ]);
     for candidate in candidates {
         if let Ok(RunOutput { ok: true, .. }) = run_command(
             runner,
@@ -984,6 +1048,35 @@ mod tests {
         assert!(fs::read_dir(&directory).unwrap().next().is_none());
         assert!(directory.exists());
         let _ = fs::remove_dir_all(&directory);
+    }
+    #[test]
+    fn bundled_tools_resolve_from_resource_subdirectories() {
+        let root = std::env::temp_dir().join(format!(
+            "instanal-tools-{}-{}",
+            std::process::id(),
+            std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .unwrap()
+                .as_nanos()
+        ));
+        for relative in [
+            "ffmpeg/ffmpeg.exe",
+            "ffmpeg/ffprobe.exe",
+            "yt-dlp/yt-dlp.exe",
+            "whisper/whisper-cli.exe",
+            "whisper/whisper.dll",
+        ] {
+            let file = root.join(relative);
+            fs::create_dir_all(file.parent().unwrap()).unwrap();
+            fs::write(file, b"stub").unwrap();
+        }
+        assert!(bundled_tool_path(&root, "ffmpeg/ffmpeg.exe").is_some());
+        assert!(bundled_tool_path(&root, "ffmpeg/ffprobe.exe").is_some());
+        assert!(bundled_tool_path(&root, "yt-dlp/yt-dlp.exe").is_some());
+        assert!(bundled_tool_path(&root, "whisper/whisper-cli.exe").is_some());
+        assert!(bundled_tool_path(&root, "whisper/whisper.dll").is_some());
+        assert!(bundled_tool_path(&root, "missing/tool.exe").is_none());
+        let _ = fs::remove_dir_all(&root);
     }
 }
 

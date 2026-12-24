@@ -70,7 +70,7 @@ impl SystemWorker {
             run_dir: run_dir.to_path_buf(),
             ytdlp,
             whisper: WhisperConfig {
-                binary: std::env::var("WHISPER_BIN").unwrap_or_else(|_| "whisper-cli".to_owned()),
+                binary: reel_fetch::resolve_whisper(),
                 model,
                 language: language.to_owned(),
                 threads: 8,
@@ -258,7 +258,9 @@ impl SystemWorker {
             }
         };
 
-        let info = match reel_fetch::probe_media(&runner, "ffprobe", &downloaded.path) {
+        let ffprobe = reel_fetch::resolve_ffprobe();
+        let ffmpeg = reel_fetch::resolve_ffmpeg();
+        let info = match reel_fetch::probe_media(&runner, &ffprobe, &downloaded.path) {
             Ok(info) => info,
             Err(_) => {
                 reel_fetch::cleanup(std::slice::from_ref(&reel_dir));
@@ -277,7 +279,7 @@ impl SystemWorker {
         if info.has_audio {
             phase(RunPhase::Transcribing);
             let wav = reel_dir.join("audio.wav");
-            if reel_fetch::extract_audio(&runner, "ffmpeg", &downloaded.path, &wav).is_ok() {
+            if reel_fetch::extract_audio(&runner, &ffmpeg, &downloaded.path, &wav).is_ok() {
                 let base = reel_dir.join("transcript");
                 match reel_fetch::transcribe(&runner, &self.whisper, &wav, &base, info.duration_ms)
                 {
@@ -296,7 +298,7 @@ impl SystemWorker {
             let frames_dir = reel_dir.join("frames");
             reel_fetch::extract_frames(
                 &runner,
-                "ffmpeg",
+                &ffmpeg,
                 &downloaded.path,
                 &frames_dir,
                 info.duration_ms,
