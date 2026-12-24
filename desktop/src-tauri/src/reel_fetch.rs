@@ -155,19 +155,26 @@ impl Runner for SystemRunner {
         args: &[String],
         timeout: Duration,
     ) -> Result<RunOutput, FetchError> {
-        let mut child = Command::new(program)
+        let mut command = Command::new(program);
+        command
             .args(args)
             .stdin(Stdio::null())
             .stdout(Stdio::piped())
-            .stderr(Stdio::piped())
-            .spawn()
-            .map_err(|error| {
-                if error.kind() == std::io::ErrorKind::NotFound {
-                    FetchError::ToolMissing
-                } else {
-                    FetchError::Io
-                }
-            })?;
+            .stderr(Stdio::piped());
+        // The desktop app is a GUI process; hide console windows spawned for
+        // tool probes (yt-dlp/ffmpeg/whisper) on Windows.
+        #[cfg(windows)]
+        {
+            use std::os::windows::process::CommandExt;
+            command.creation_flags(0x0800_0000);
+        }
+        let mut child = command.spawn().map_err(|error| {
+            if error.kind() == std::io::ErrorKind::NotFound {
+                FetchError::ToolMissing
+            } else {
+                FetchError::Io
+            }
+        })?;
 
         // Read both pipes on separate threads so a chatty tool cannot deadlock
         // us by filling the pipe buffer while we wait for it to exit.
